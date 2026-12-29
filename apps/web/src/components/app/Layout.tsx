@@ -1,7 +1,6 @@
 import { ViewSwitcherContext } from '@app/components/view-shell';
 import Banner from '@app/features/auth/banner/Banner';
 import { CalendarPermissionPrompt } from '@app/features/auth/CalendarPermissionPrompt';
-import { GithubReauthenticationPrompt } from '@app/features/auth/GithubReauthenticationPrompt';
 import { GmailReauthenticationPrompt } from '@app/features/auth/GmailReauthenticationPrompt';
 import { CalendarTimeZonePrompt } from '@app/features/calendar-time-zone/views/time-zone-prompt';
 import { CommandMenu } from '@app/features/command';
@@ -291,7 +290,6 @@ export function AppChrome(props: ParentProps) {
       <Suspense fallback={null}>
         <Show when={isAuthenticated()}>
           <BrowserNotificationModal />
-          <GithubReauthenticationPrompt />
           <GmailReauthenticationPrompt />
           <CalendarPermissionPrompt />
           <ShowFeatureFlag flag={enableCalendarTimeZoneSetting}>

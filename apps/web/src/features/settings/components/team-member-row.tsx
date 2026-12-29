@@ -60,7 +60,8 @@ export function TeamMemberRow(props: {
             <AgentTag userId={props.userId} />
           </Show>
         </div>
-        <Show when={props.email}>
+        {/* People here have no email address, only an id. */}
+        <Show when={props.email && !props.email.endsWith('@cowork.local')}>
           <div
             data-member-email
             class="truncate text-xs text-ink-muted @max-[480px]:whitespace-normal @max-[480px]:break-words"

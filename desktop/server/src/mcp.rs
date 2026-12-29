@@ -16,7 +16,7 @@ use crate::account::{people, team_space};
 use crate::data::{Data, ITEM_KINDS, Item, PERSONAL, new_id, parse_time, time};
 use crate::documents::{self, New};
 use crate::properties::{ASSIGNEES, Definitions, PRIORITY, STATUS};
-use crate::{Shared, body, channels, items, lexdoc, messaging};
+use crate::{Shared, body, channels, databases, items, lexdoc, messaging};
 
 const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const DUE_DATE: &str = "00000001-0000-0000-0000-000000000004";
@@ -25,7 +25,8 @@ const READ_CHARS: usize = 200_000;
 
 const INSTRUCTIONS: &str = "Octropy Cowork is a shared workspace app; this server is the person's \
 own copy, running on their computer. It holds documents and tasks (their text is markdown), \
-files, folders, channels and direct messages, and canvases. Wherever a tool asks for an item give \
+files, folders, channels and direct messages, canvases and databases (read and change those with \
+the database tools). Wherever a tool asks for an item give \
 its id, or its name when no other item has it. Start with `about`, then `search` or `list_items`, \
 then `read_item`. To change a document prefer `edit_document` (quote words as read_item showed \
 them) over `write_document`, which replaces the whole text and drops formatting markdown cannot \
@@ -50,10 +51,10 @@ fn tools() -> Vec<Value> {
     let due = text("Due date as YYYY-MM-DD, or empty to clear it.");
     let assignees = json!({ "type": "array", "items": { "type": "string" }, "description": "Names or ids of people; \"me\" is the person." });
     let folder = text("Folder id or name to put it in.");
-    vec![
+    [
         tool("about", "Who the person is, the people they know, their team, and how much is here.", true, json!({}), &[]),
         tool("list_items", "Lists items, newest change first.", true, json!({
-            "kind": { "type": "string", "enum": ["document", "task", "file", "folder", "channel", "call"] },
+            "kind": { "type": "string", "enum": ["document", "task", "file", "folder", "channel", "call", "database"] },
             "folder": folder, "limit": number,
         }), &[]),
         tool("search", "Finds words in names, documents, tasks and messages.", true, json!({ "query": text("What to look for."), "limit": number }), &["query"]),
@@ -70,6 +71,9 @@ fn tools() -> Vec<Value> {
         tool("react", "Adds or removes the person's emoji reaction on a message.", false, json!({ "channel": text("Channel id or name."), "message": text("Message id."), "emoji": text("The emoji."), "remove": { "type": "boolean" } }), &["channel", "message", "emoji"]),
         tool("create_channel", "Makes a channel, with people or for the whole team.", false, json!({ "name": text("Name."), "people": assignees, "team": { "type": "boolean" } }), &["name"]),
     ]
+    .into_iter()
+    .chain(databases::agents::tools(tool))
+    .collect()
 }
 
 fn arg<'a>(args: &'a Value, name: &str) -> Option<&'a str> {
@@ -81,7 +85,7 @@ fn need<'a>(args: &'a Value, name: &str) -> Result<&'a str> {
 }
 
 /// An item by id or by a name only one has.
-fn find(data: &Data, wanted: &str, kinds: &[&str]) -> Result<Item> {
+pub(crate) fn find(data: &Data, wanted: &str, kinds: &[&str]) -> Result<Item> {
     if let Some(item) = data.item(wanted).filter(|i| kinds.contains(&i.kind.as_str())) {
         return Ok(item);
     }
@@ -100,7 +104,7 @@ fn find(data: &Data, wanted: &str, kinds: &[&str]) -> Result<Item> {
     }
 }
 
-fn folder_of(data: &Data, args: &Value) -> Result<Option<String>> {
+pub(crate) fn folder_of(data: &Data, args: &Value) -> Result<Option<String>> {
     arg(args, "folder").map(|f| find(data, f, &["folder"]).map(|i| i.id)).transpose()
 }
 
@@ -113,7 +117,7 @@ fn name_of(data: &Data, item: &Item) -> String {
 }
 
 /// A person by "me", id or name.
-fn person(data: &Data, wanted: &str) -> Result<String> {
+pub(crate) fn person(data: &Data, wanted: &str) -> Result<String> {
     let all = people(data);
     if wanted.eq_ignore_ascii_case("me") {
         return Ok(data.me().0);
@@ -339,7 +343,11 @@ fn conversation(data: &Data, to: &str) -> Result<String> {
     }
 }
 
-fn call(data: &Data, name: &str, args: &Value) -> Result<Value> {
+fn call(server: &Shared, name: &str, args: &Value) -> Result<Value> {
+    if let Some(done) = databases::agents::call(server, name, args) {
+        return done;
+    }
+    let data = &server.data;
     Ok(match name {
         "about" => about(data),
         "list_items" => {
@@ -469,7 +477,7 @@ fn call(data: &Data, name: &str, args: &Value) -> Result<Value> {
                 .collect::<Result<Vec<_>>>()?;
             let kind = if args["team"] == true { "team" } else { "private" };
             if kind == "team" && team_space(data).is_none() {
-                bail!("there is no team yet; make one in Settings, Profile & friends");
+                bail!("there is no team yet; make one in Settings, Team");
             }
             json!({ "id": messaging::new_channel(data, need(args, "name")?, &others, kind)? })
         }
@@ -496,7 +504,7 @@ fn answer(server: &Shared, message: &Value) -> Option<Value> {
         "tools/list" => json!({ "tools": tools() }),
         "tools/call" => {
             let name = params["name"].as_str().unwrap_or_default();
-            let (text, failed) = match call(&server.data, name, &params["arguments"]) {
+            let (text, failed) = match call(server, name, &params["arguments"]) {
                 Ok(value) => (serde_json::to_string_pretty(&value).unwrap_or_default(), false),
                 Err(e) => (e.to_string(), true),
             };

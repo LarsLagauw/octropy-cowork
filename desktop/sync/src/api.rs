@@ -56,6 +56,7 @@ pub fn router(ctx: Ctx) -> Router {
         .route("/cowork/people/requests/{id}", post(respond))
         .route("/cowork/people/{id}", delete(remove_friend))
         .route("/cowork/people/{id}/avatar", get(picture))
+        .merge(crate::teams::router())
         .route("/cowork/spaces", get(teams).post(create_team))
         .route("/cowork/spaces/{id}", patch(rename_team))
         .route("/cowork/spaces/{id}/members", post(invite))

@@ -4,7 +4,8 @@
 //! that signs a browser in (for tests). `cowork mcp` speaks MCP over stdin and stdout for agents.
 //!
 //! `COWORK_DATA` moves the data folder, `COWORK_WEB` the web build, `COWORK_PORT` the port,
-//! `COWORK_NO_LINK=1` runs without the network program.
+//! `COWORK_NO_LINK=1` runs without the network program, `COWORK_BEHIND=1` opens the window without
+//! taking the focus (for tests).
 
 mod mcp;
 mod web;

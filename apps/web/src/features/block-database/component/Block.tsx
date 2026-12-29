@@ -1,5 +1,3 @@
-import { openChatWithInput } from '@app/features/chat/ChatWithAgentButton';
-import { toQuerySchema } from '@app/features/database-query/queries/query-source';
 import { createSearchParams } from '@app/lib/split-router';
 import { useFlow, usePending } from '@app/observability/flow';
 import { useGlobalBlockOrchestrator } from '@components/app/GlobalAppState';
@@ -8,19 +6,15 @@ import {
   returnSplitToRecentListView,
   useSplitPanelOrThrow,
 } from '@components/app/split-layout/layoutUtils';
-import { useHasPaidAccess } from '@core/auth/license';
 import { useBlockId } from '@core/block';
-import { DATABASE_MODEL, modelsForPlan } from '@core/component/AI/constant';
 import { DocumentBlockContainer } from '@core/component/DocumentBlockContainer';
 import { toast } from '@core/component/Toast/Toast';
-import { PaywallKey, usePaywallState } from '@core/constant/PaywallState';
 import { useUserId } from '@core/context/user';
 import { registerHotkey } from '@core/hotkey/hotkeys';
 import { TOKENS } from '@core/hotkey/tokens';
 import { createMethodRegistration } from '@core/orchestrator';
 import { blockHandleSignal } from '@core/signal/load';
 import { fireAndForget } from '@core/util/fireAndForget';
-import { lazy } from '@core/util/lazy';
 import { createUserScopedStorage } from '@core/util/userScopedStorage';
 import ArrowCounterClockwise from '@icon/system/regular/arrow-counter-clockwise.svg';
 import {
@@ -32,7 +26,6 @@ import { useDatabaseTableChangedSync } from '@queries/storage/databases-sync';
 import type { DatabaseView } from '@service-storage/generated/schemas/databaseView';
 import { getEntityGraphqlClient } from '@service-storage/graphql-soup';
 import { Button } from '@ui';
-import { Skeleton } from '@ui/components/Skeleton';
 import { okAsync } from 'neverthrow';
 import {
   type Component,
@@ -43,7 +36,6 @@ import {
   on,
   onCleanup,
   Show,
-  Suspense,
 } from 'solid-js';
 import { match } from 'ts-pattern';
 import { DatabaseSearch } from '../../database/components/database-search';
@@ -63,7 +55,6 @@ import type { DatabaseRecordsActions } from '../../database/primitives/record-ac
 import { createDatabaseUndo } from '../../database/primitives/undo-controller';
 import { createViewCreation } from '../../database/primitives/view-creation';
 import { useDatabaseEditor } from '../../database-v2/primitives/database-editor';
-import { databaseChat } from '../core/chat-context';
 import {
   DatabasePageHeader,
   DatabasePageNoTables,
@@ -94,11 +85,6 @@ import { DatabasePageShell } from './DatabasePageShell';
 import { DatabaseBlockSkeleton } from './database-block-skeleton';
 import { DatabaseSidePanelSections } from './sidepanel/DatabaseSidePanelSections';
 
-// Forms load only when the flag is on, and only through this boundary.
-const DatabaseFormsEntry = lazy(async () => ({
-  default: (await import('@app/features/block-form/database-forms-entry'))
-    .DatabaseFormsEntry,
-}));
 
 const Block: Component = () => {
   const databaseId = useBlockId();
@@ -195,29 +181,6 @@ const Block: Component = () => {
         );
     },
   });
-  const [openingChat, setOpeningChat] = createSignal(false);
-  const hasPaidAccess = useHasPaidAccess();
-  const { showPaywall } = usePaywallState();
-  async function openDatabaseChat() {
-    const current = detail();
-    if (!current || openingChat()) return;
-    setOpeningChat(true);
-    // A locked model gets the picker's treatment: the chat opens on the plan's
-    // model and the paywall says why.
-    const canUseDatabaseModel = modelsForPlan(hasPaidAccess()).includes(
-      DATABASE_MODEL
-    );
-    const chat = databaseChat(toQuerySchema(current, activeTableId()));
-    try {
-      await openChatWithInput(chat.input, {
-        instructions: chat.instructions,
-        ...(canUseDatabaseModel ? { model: DATABASE_MODEL } : {}),
-      });
-      if (!canUseDatabaseModel) showPaywall(PaywallKey.O1_LIMIT);
-    } finally {
-      setOpeningChat(false);
-    }
-  }
   // Reading data only after status resolves keeps the database shell mounted.
   const detail = () => (!detailQuery.isPending ? detailQuery.data : undefined);
   const openShareDatabase = useDatabaseShareModal(databaseId, detail);
@@ -321,22 +284,6 @@ const Block: Component = () => {
       allRecordsView(table.table)
     );
   };
-  /** The active table's forms, in whichever menu switches tables. */
-  const tableMenuItems = () => {
-    if (!activeTable()) return undefined;
-
-    return () => (
-      <Suspense fallback={<Skeleton.Row label="Loading forms" />}>
-        <DatabaseFormsEntry
-          databaseId={databaseId}
-          tableId={activeTableId()}
-          tableName={activeTable()?.table.name}
-          canCreate={detail()?.grant === 'owner'}
-          enabled
-        />
-      </Suspense>
-    );
-  };
   const createTableNamed: CreateTable = (name, existingTableId) =>
     createTableWithName({ databaseId, name, existingTableId });
   const createTable = () => (canEdit() ? createTableNamed : undefined);
@@ -434,15 +381,12 @@ const Block: Component = () => {
           detail={detail()}
           canEdit={canEdit()}
           activeTable={activeTable()}
-          tableMenuItems={tableMenuItems()}
           onSelectTable={selectTable}
           onDelete={() =>
             trashDatabase(getEntityGraphqlClient(), databaseId).map(() =>
               returnSplitToRecentListView(panel.handle)
             )
           }
-          openingChat={openingChat()}
-          onOpenChat={() => fireAndForget(openDatabaseChat(), 'database-view')}
         />
         <div
           class="@container/database flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-canvas-base text-ink touch:pt-(--mobile-content-inset-top) touch:[&>*]:[--mobile-content-inset-top:0px]"
@@ -539,7 +483,6 @@ const Block: Component = () => {
                           onTableMenuFocused={() =>
                             setTableMenuFocus(undefined)
                           }
-                          tableMenuItems={tableMenuItems()}
                           search={
                             <DatabaseSearch
                               term={search.term()}

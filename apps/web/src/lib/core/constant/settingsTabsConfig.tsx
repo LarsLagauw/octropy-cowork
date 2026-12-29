@@ -396,9 +396,6 @@ const SETTINGS_SLUG_TO_TAB = new Map<string, SettingsTab>(
 
 // Preserve daemon pairing links and bookmarks from before the rename.
 SETTINGS_SLUG_TO_TAB.set('harness', 'Harness');
-// Upstream's team pages are the Friends page here.
-SETTINGS_SLUG_TO_TAB.set('team', 'Friends');
-SETTINGS_SLUG_TO_TAB.set('team-members', 'Friends');
 // Its account page is about signing in and paying; name and picture are on the Friends page.
 SETTINGS_SLUG_TO_TAB.set('account', 'Friends');
 SETTINGS_SLUG_TO_TAB.set('connections', 'Connected');
@@ -420,14 +417,15 @@ export const settingsSlugToTab = (
 
 /**
  * The settings pages of this app. The other upstream pages (billing, integrations, email,
- * AI agents, ...) need upstream's servers, so they are not offered. Teams are managed on the
- * Friends page, which writes them where friends' computers read them; upstream's Team pages
- * would be a second place that changes nothing.
+ * AI agents, ...) need upstream's servers, so they are not offered. The Team pages are served
+ * from this computer (`desktop/sync`).
  */
 export const useSettingsTabAvailable = () => {
   return (tab: SettingsTab): boolean => {
     switch (tab) {
       case 'Friends':
+      case 'Team':
+      case 'Team Members':
       case 'Appearance':
       case 'Notifications':
       case 'Tasks':

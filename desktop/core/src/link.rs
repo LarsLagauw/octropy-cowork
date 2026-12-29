@@ -184,11 +184,15 @@ impl Link for MemoryLink {
             let mut nodes = self.hub.nodes.lock().unwrap();
             if let Some(me) = nodes.get_mut(&self.id) {
                 me.requests.retain(|(id, _)| id != request_id);
-                if accept {
+                if accept && !me.friends.iter().any(|f| f == request_id) {
                     me.friends.push(request_id.to_owned());
                 }
             }
-            if accept && let Some(other) = nodes.get_mut(request_id) {
+            if accept
+                && let Some(other) = nodes.get_mut(request_id)
+                && !other.friends.contains(&self.id)
+            {
+                other.requests.retain(|(id, _)| id != &self.id);
                 other.friends.push(self.id.clone());
             }
         }

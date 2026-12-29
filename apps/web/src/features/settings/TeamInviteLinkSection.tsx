@@ -21,18 +21,19 @@ export function teamInviteLinkUrl(token: string) {
 }
 
 /**
- * Copies the join page. The copy buttons confirm in place; a reset, whose
- * confirm dialog closes, announces the new link's copy with a toast.
+ * Copies the invite code: there is no web page to link to, the other person
+ * pastes it into their own app. A reset, whose confirm dialog closes, announces
+ * the new code's copy with a toast.
  */
 async function copyTeamInviteLink(
   token: string,
   options: { announce?: boolean } = {}
 ) {
-  if (await writeClipboardData({ 'text/plain': teamInviteLinkUrl(token) })) {
-    if (options.announce) toast.success('Invite link copied');
+  if (await writeClipboardData({ 'text/plain': token })) {
+    if (options.announce) toast.success('Invite code copied');
     return true;
   }
-  toast.failure('Could not copy invite link');
+  toast.failure('Could not copy the invite code');
   return false;
 }
 
@@ -81,7 +82,7 @@ export function CopyTeamInviteLinkButton(props: {
       onClick={handleCopy}
       icon={<LinkIcon class="size-4" />}
     >
-      Copy invite link
+      Copy invite code
     </CopyButton>
   );
 }
@@ -137,11 +138,11 @@ export function TeamInviteLinkSection(props: {
     <>
       <div class="flex items-center justify-between gap-4">
         <div class="flex min-w-0 flex-col gap-1">
-          <div class="text-sm font-medium text-ink">Invite link</div>
+          <div class="text-sm font-medium text-ink">Invite code</div>
           <div class="text-sm text-ink-muted">
-            <Show when={!unknown()} fallback="Couldn't load the invite link.">
-              Anyone with the link can join your team. Paste it in Slack or an
-              email.
+            <Show when={!unknown()} fallback="Couldn't load the invite code.">
+              Send it to the people you want in the team. They paste it under
+              Settings, Team. Cowork must be open on your computer and theirs.
             </Show>
           </div>
         </div>
@@ -163,7 +164,7 @@ export function TeamInviteLinkSection(props: {
             <Show when={props.canManage && token()}>
               <Dropdown>
                 <Dropdown.Trigger
-                  aria-label="Invite link settings"
+                  aria-label="Invite code settings"
                   variant="ghost"
                   size="icon-md"
                   disabled={busy()}
@@ -174,7 +175,7 @@ export function TeamInviteLinkSection(props: {
                   <Dropdown.Group>
                     <Dropdown.Item onSelect={() => setConfirming('reset')}>
                       <ArrowsClockwiseIcon class="size-4" />
-                      Reset link
+                      New code
                     </Dropdown.Item>
                     <Dropdown.Item
                       class="text-failure data-highlighted:text-failure data-highlighted:bg-failure-bg"
@@ -189,7 +190,7 @@ export function TeamInviteLinkSection(props: {
             </Show>
             <Show
               when={!linkQuery.isPending}
-              fallback={<SettingsActionSkeleton label="Loading invite link" />}
+              fallback={<SettingsActionSkeleton label="Loading invite code" />}
             >
               <CopyButton
                 variant="primary"
@@ -197,8 +198,8 @@ export function TeamInviteLinkSection(props: {
                 onClick={handleCopyOrCreate}
                 icon={<LinkIcon class="size-4" />}
               >
-                <Show when={token()} fallback="Create link">
-                  Copy link
+                <Show when={token()} fallback="Create code">
+                  Copy code
                 </Show>
               </CopyButton>
             </Show>
@@ -210,16 +211,16 @@ export function TeamInviteLinkSection(props: {
         onOpenChange={(open) => !open && setConfirming(undefined)}
         title={
           confirming() === 'reset'
-            ? 'Reset invite link'
-            : 'Turn off invite link'
+            ? 'Make a new invite code'
+            : 'Turn off invite codes'
         }
         tone="danger"
-        confirmLabel={confirming() === 'reset' ? 'Reset link' : 'Turn off'}
+        confirmLabel={confirming() === 'reset' ? 'New code' : 'Turn off'}
         onConfirm={handleConfirm}
         body={
           confirming() === 'reset'
-            ? 'The current link stops working and a new one is copied. People who already joined stay on the team.'
-            : 'The current link stops working. People who already joined stay on the team.'
+            ? 'Codes handed out before stop working and a new one is copied. People who already joined stay on the team.'
+            : 'Codes handed out stop working. People who already joined stay on the team.'
         }
       />
     </>

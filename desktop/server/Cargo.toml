@@ -22,3 +22,6 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 graphql-parser = "0.4"
 loro.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false }
+# A database's types and its formulas, as the page's own query engine has them.
+databases_types = { path = "../../crates/types/models/databases_types" }
+database_sql_engine = { path = "../../crates/databases/database_sql/database_sql_engine" }

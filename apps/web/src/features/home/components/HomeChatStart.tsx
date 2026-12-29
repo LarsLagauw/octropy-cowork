@@ -3,7 +3,7 @@ import {
   ViewShell,
   ViewSidebar,
 } from '@app/components/view-shell';
-import EmptyStateInboxTrayGraphic from '@design/empty-state-inbox-tray.svg';
+import CoworkLockup from '@icon/cowork-lockup.svg';
 import { EmptyStatePanel } from '@ui';
 import { Show } from 'solid-js';
 
@@ -21,8 +21,8 @@ export function HomeChatStart() {
       </Show>
       <EmptyStatePanel
         centered
-        graphic={EmptyStateInboxTrayGraphic}
-        title="Nothing open"
+        graphic={CoworkLockup}
+        graphicClass="h-24 w-72 mb-6 text-ink opacity-100"
         description="Pick something from the list, or create something new."
       />
     </>

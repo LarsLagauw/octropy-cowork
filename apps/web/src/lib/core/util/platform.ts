@@ -43,8 +43,14 @@ export function isMacDesktopPlatform(): boolean {
   return isDesktopPlatform() && osType() === 'macos';
 }
 
-/** Whether the macOS desktop app draws its 40px title bar over the page. */
+/**
+ * Whether the macOS desktop app draws its 40px title bar over the page. This app's own window
+ * says so before the page loads (`desktop/app/src/window.rs`); the rest of the page runs as on
+ * the web.
+ */
 export function hasOverlayTitleBar(): boolean {
+  if (typeof window !== 'undefined' && '__COWORK_OVERLAY_TITLE_BAR__' in window)
+    return true;
   return isPlatform('desktop') && osType() === 'macos';
 }
 

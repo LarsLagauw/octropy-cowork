@@ -13,6 +13,7 @@ use cowork_core::{Change, now_ms, peer_of, user_id};
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 
+use crate::databases;
 use crate::views;
 use crate::tags;
 use crate::channels;
@@ -467,7 +468,10 @@ impl Resolver<'_> {
     /// One item, a task with what it waits for and what waits for it.
     fn entity(&self, id: &str) -> Value {
         let data = &self.server.data;
-        let Some(item) = data.item(id) else { return Value::Null };
+        let Some(item) = data.item(id) else {
+            let row = databases::rows(data, &Value::Null).into_iter().find(|r| r.id == id);
+            return row.map_or(Value::Null, |r| self.view.item(&r));
+        };
         let mut node = self.view.item(&item);
         if item.kind == "task" {
             let tasks = data.items(&["task"]);
@@ -523,6 +527,15 @@ impl Resolver<'_> {
             ("GraphqlUser", "workFeed") => self.work_feed(&args["input"]),
             ("GraphqlUser", "soupEntity") => self.entity(args["input"]["entityId"].as_str().unwrap_or_default()),
             ("GraphqlUser", "groupSoup") => return Some(self.view.grouped(&args["input"])),
+            ("GraphqlUser", "databaseViewRows") => {
+                let database = args["databaseId"].as_str().unwrap_or_default();
+                return Some(databases::view_rows(data, database, &args["input"]));
+            }
+            ("GraphqlUser", "searchDatabaseRows") => json!(databases::search_rows(
+                data,
+                args["query"].as_str().unwrap_or_default(),
+                args["limit"].as_u64().unwrap_or(20) as usize,
+            )),
             ("GraphqlUser", "favorites") => json!(self.favorites(&args["filter"])),
             ("GraphqlUser", "contacts") => self.contact_page(args),
             ("GraphqlUser", "contactsNamedBy") => self.contact_page(args)["nodes"].clone(),

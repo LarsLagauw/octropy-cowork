@@ -17,12 +17,13 @@ Third-party parts keep their own licences, found next to them in the source tree
 - Runs entirely on the person's own computer, as a macOS app: a local backend (`desktop/server`)
   answers the web app's requests from documents kept on disk, in place of the hosted services.
 - People connect to each other directly through the Octropy network (`desktop/link`, `desktop/sync`,
-  `desktop/calls`); there are no accounts or servers to sign in to.
+  `desktop/calls`); there are no accounts or servers to sign in to. Teams are joined with invite
+  codes.
 - All AI features are removed, among them chat with models, agents, AI editing, summaries,
   transcription and AI onboarding. The person's own agents can connect over MCP instead.
 - Features that need hosted services or third-party accounts are removed or hidden: email, calendar,
-  billing, analytics and telemetry, CRM, passwords, booking, forms, databases, task projects and
-  third-party integrations.
+  billing, analytics and telemetry, CRM, passwords, booking, forms, task projects and third-party
+  integrations.
 - New name, icon and logo: "Octropy Cowork".
 - Left out: backend services, infrastructure and other parts of the source tree that the app does not
   use; upstream's email engine (under its own proprietary licence); a commercially licensed font;

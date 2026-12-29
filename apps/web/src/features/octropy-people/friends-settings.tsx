@@ -10,7 +10,7 @@ import { queryClient } from '@queries/client';
 import { useQuery } from '@tanstack/solid-query';
 import { Avatar, Button, CopyButton, cn, Input } from '@ui';
 import { createSignal, For, type JSX, Show } from 'solid-js';
-import { cowork, type Me, type Person, squarePicture, type Team } from './api';
+import { cowork, type Me, type Person, squarePicture } from './api';
 
 /** Runs a change, says what went wrong, and shows the new state at once. */
 async function act(work: () => Promise<unknown>): Promise<boolean> {
@@ -312,162 +312,6 @@ function Friends(props: { people: Person[] }) {
   );
 }
 
-function TeamCard(props: { team: Team; friends: Person[] }) {
-  const [name, setName] = createSignal<string>();
-  const current = () => name() ?? props.team.name;
-  const path = () => `spaces/${props.team.id}`;
-  const invitable = () =>
-    props.friends.filter((f) => !props.team.members.some((m) => m.id === f.id));
-  return (
-    <SettingsCard>
-      <SettingsRow
-        label={
-          <form
-            class="flex items-center gap-2"
-            onSubmit={async (event) => {
-              event.preventDefault();
-              if (await act(() => cowork('PATCH', path(), { name: current() })))
-                setName(undefined);
-            }}
-          >
-            <Input
-              aria-label="Team name"
-              value={current()}
-              onInput={(event) => setName(event.currentTarget.value)}
-            />
-            <Show when={current() !== props.team.name}>
-              <Button type="submit">Rename</Button>
-            </Show>
-          </form>
-        }
-      >
-        <Sure
-          label="Leave team"
-          onConfirm={() =>
-            void act(() => cowork('POST', `${path()}/leave`, {}))
-          }
-        />
-      </SettingsRow>
-      <For each={props.team.members}>
-        {(member) => (
-          <SettingsRow
-            label={
-              <Who
-                id={member.id}
-                name={member.me ? `${member.name} (you)` : member.name}
-                online={member.me ? undefined : member.online}
-                note={
-                  member.me || member.friend
-                    ? undefined
-                    : 'Not your friend: you get their changes through others.'
-                }
-              />
-            }
-          >
-            <Show when={!member.me}>
-              <Sure
-                label="Remove"
-                onConfirm={() =>
-                  void act(() =>
-                    cowork('DELETE', `${path()}/members/${member.id}`)
-                  )
-                }
-              />
-            </Show>
-          </SettingsRow>
-        )}
-      </For>
-      <Show when={invitable().length}>
-        <SettingsRow label="Invite a friend">
-          <div class="flex flex-wrap justify-end gap-2">
-            <For each={invitable()}>
-              {(friend) => (
-                <SettingsButton
-                  variant="outline"
-                  onClick={() =>
-                    void act(() =>
-                      cowork('POST', `${path()}/members`, { id: friend.id })
-                    )
-                  }
-                >
-                  + {friend.name}
-                </SettingsButton>
-              )}
-            </For>
-          </div>
-        </SettingsRow>
-      </Show>
-    </SettingsCard>
-  );
-}
-
-function Teams(props: { teams: Team[]; friends: Person[] }) {
-  const [name, setName] = createSignal('');
-  const [chosen, setChosen] = createSignal<string[]>([]);
-  return (
-    <SettingsSection
-      title="Teams"
-      description="A shared workspace. Everybody in it gets what is in it, from each other's computers."
-    >
-      <form
-        class="flex flex-col gap-2"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          const ok = await act(() =>
-            cowork('POST', 'spaces', { name: name(), members: chosen() })
-          );
-          if (ok) {
-            setName('');
-            setChosen([]);
-          }
-        }}
-      >
-        <div class="flex gap-2">
-          <Input
-            aria-label="New team name"
-            placeholder="New team name"
-            value={name()}
-            onInput={(event) => setName(event.currentTarget.value)}
-          />
-          <Button type="submit" variant="primary" disabled={!name().trim()}>
-            Create team
-          </Button>
-        </div>
-        <Show when={props.friends.length}>
-          <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink">
-            <For each={props.friends.map((f) => f.id)}>
-              {(id) => (
-                <label class="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    class="accent-accent"
-                    checked={chosen().includes(id)}
-                    onChange={(event) =>
-                      setChosen((all) =>
-                        event.currentTarget.checked
-                          ? [...all, id]
-                          : all.filter((other) => other !== id)
-                      )
-                    }
-                  />
-                  {props.friends.find((f) => f.id === id)?.name}
-                </label>
-              )}
-            </For>
-          </div>
-        </Show>
-      </form>
-      <For each={props.teams.map((t) => t.id)}>
-        {(id) => (
-          <Show when={props.teams.find((t) => t.id === id)}>
-            {(team) => <TeamCard team={team()} friends={props.friends} />}
-          </Show>
-        )}
-      </For>
-    </SettingsSection>
-  );
-}
-
 /** Settings → Profile & friends. */
 export function FriendsSettings() {
   const people = useQuery(() => ({
@@ -477,15 +321,7 @@ export function FriendsSettings() {
     refetchInterval: 2000,
     staleTime: 0,
   }));
-  const teams = useQuery(() => ({
-    queryKey: ['cowork', 'spaces'],
-    queryFn: () => cowork<{ spaces: Team[] }>('GET', 'spaces'),
-    enabled: !!people.data?.me,
-    refetchInterval: 3000,
-    staleTime: 0,
-  }));
   const all = () => people.data?.friends ?? [];
-  const friends = () => all().filter((p) => p.state === 'friend');
 
   return (
     <SettingsPage
@@ -506,7 +342,6 @@ export function FriendsSettings() {
             <YourCode me={me()} />
             <AddFriend />
             <Friends people={all().filter((p) => p.state !== 'incoming')} />
-            <Teams teams={teams.data?.spaces ?? []} friends={friends()} />
             <You me={me()} />
           </>
         )}

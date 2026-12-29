@@ -14,7 +14,6 @@ import PencilIcon from '@icon/system/regular/pencil-line.svg';
 import StarIcon from '@icon/system/regular/star.svg';
 import TrashIcon from '@icon/system/regular/trash-simple.svg';
 import UploadIcon from '@icon/system/regular/upload-simple.svg';
-import WebhookIcon from '@phosphor/webhooks-logo.svg';
 import type { DatabaseDetail } from '@service-storage/generated/schemas/databaseDetail';
 import type { TableDetail } from '@service-storage/generated/schemas/tableDetail';
 import { DeleteDialog } from '@ui/components/DeleteDialog';
@@ -159,13 +158,6 @@ export function DatabasePageActions(props: {
               >
                 <UploadIcon class="size-4 shrink-0" />
                 Import CSV
-              </Dropdown.Item>
-              <Dropdown.Item
-                disabled={!props.table}
-                onSelect={transfers.openWebhooks}
-              >
-                <WebhookIcon class="size-4 shrink-0" />
-                Webhooks
               </Dropdown.Item>
             </Show>
             <Dropdown.Sub>

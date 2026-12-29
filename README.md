@@ -1,7 +1,7 @@
 # Octropy Cowork
 
 One workspace for a small group, running on your own computers: documents you write together, messages
-and direct messages, tasks, files, canvas boards and calls. No accounts and no company server: the
+and direct messages, tasks, databases, files, canvas boards and calls. No accounts and no company server: the
 computers talk to each other directly. Your own AI agent can work in it through MCP; the app itself has
 no AI.
 
@@ -15,6 +15,10 @@ Applications and open it. It is not notarised by Apple, so the first time: try t
 System Settings › Privacy & Security and choose **Open Anyway**.
 
 To talk to somebody, open **Settings › Profile & friends**, send them your friend code, and add theirs.
+
+For a team, open **Settings › Team**: create one and send its invite code; others paste it in the same
+place. Roles (owner, admin, member) are honoured by the app, not yet enforced by signatures: a member
+running a changed copy could ignore them.
 
 ## What is in this repository
 

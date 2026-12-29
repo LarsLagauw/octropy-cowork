@@ -1,9 +1,7 @@
-import { ChatWithAgentIcon } from '@app/features/chat/ChatWithAgentButton';
 import { openBulkEditModal } from '@app/features/entity/bulk-edit/BulkEditEntityModal';
 import { RENAME_FIELD_SELECTOR } from '@app/features/entity/utils/rename-field-focus';
 import { EntityAppearanceTrigger } from '@app/features/entity-appearance/entity-appearance';
 import { t } from '@app/lib/i18n';
-import type { BlockTool } from '@components/app/block-tool';
 import { MobileHeader } from '@components/app/mobile-header/mobile-header';
 import {
   type FileOperation,
@@ -122,15 +120,6 @@ function DatabaseTitleMenu(
       hasTable: !!props.activeTable,
     });
 
-  const tools = (): BlockTool[] => [
-    {
-      label: t('entityActions.askCowork'),
-      icon: ChatWithAgentIcon,
-      group: 'cowork',
-      disabledReason: props.openingChat ? 'Opening the chat…' : undefined,
-      action: props.onOpenChat,
-    },
-  ];
   const ops = (): FileOperation[] =>
     rows().map((row): FileOperation => {
       if (row === 'duplicate') {
@@ -206,7 +195,7 @@ function DatabaseTitleMenu(
         mobileTitle={props.detail.database.name}
         entity={entity()}
         permissions={props.header.permissions()}
-        tools={tools()}
+        tools={[]}
         ops={ops()}
       />
       {transfers.dialogs(() => undefined)}

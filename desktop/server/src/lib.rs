@@ -1,10 +1,12 @@
 //! The local backend: the upstream APIs the page talks to, answered from the store on this
 //! computer. There are no accounts and no servers; the person at this computer is the user.
 
+mod absent;
 mod account;
 mod channels;
 mod collab;
 mod data;
+mod databases;
 mod documents;
 mod gateway;
 mod gql;
@@ -41,6 +43,10 @@ pub(crate) struct Server {
     /// Events for the open page.
     pub events: tokio::sync::broadcast::Sender<String>,
     pub rooms: collab::Rooms,
+    /// This person's changes to databases, for undoing them.
+    pub history: databases::History,
+    /// Held while a database is read and written back.
+    pub writes: std::sync::Mutex<()>,
 }
 
 pub(crate) type Shared = Arc<Server>;
@@ -85,17 +91,20 @@ fn server(ctx: Ctx) -> Shared {
     let data = Data::new(ctx).expect("the store opens");
     let schema = gql::Schema::load().expect("the schema parses");
     let (events, _) = tokio::sync::broadcast::channel(1024);
-    Arc::new(Server { data, schema, events, rooms: Default::default() })
+    Arc::new(Server { data, schema, events, rooms: Default::default(), history: Default::default(), writes: Default::default() })
 }
 
 pub fn router(ctx: Ctx) -> Router {
     let server = server(ctx);
     tokio::spawn(messaging::watch(server.clone()));
     tokio::spawn(static_files::watch(server.clone()));
+    tokio::spawn(databases::watch(server.clone()));
     Router::new()
+        .merge(absent::router())
         .merge(account::router())
         .merge(graphql::router())
         .merge(documents::router())
+        .merge(databases::router())
         .merge(collab::router())
         .merge(gateway::router())
         .merge(messaging::router())

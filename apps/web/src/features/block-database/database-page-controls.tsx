@@ -33,7 +33,7 @@ export function DatabasePageToolbar(
     /** Creates a table from that menu; omitted when the viewer cannot. */
     onCreateTable: CreateTable | undefined;
     /** The open table's own items in that menu, e.g. its forms. */
-    tableMenuItems: (() => JSX.Element) | undefined;
+    tableMenuItems?: () => JSX.Element;
     /** Whether that menu's button takes focus as it appears, after a switch made from it. */
     focusTableMenu: boolean;
     onTableMenuFocused: () => void;

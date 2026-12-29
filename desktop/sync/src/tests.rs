@@ -578,3 +578,77 @@ async fn a_document_moved_into_a_team_reaches_it() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn an_invite_code_brings_in_a_stranger_and_the_team_meets() {
+    use crate::teams::{self, Role};
+    let world = World::new("invite");
+    let (a, b, c) = (world.node("aaaa"), world.node("bbbb"), world.node("cccc"));
+    let me = |n: &Node| n.ctx.link.me().unwrap();
+    let knows = |n: &Node, id: &str| {
+        n.ctx
+            .link
+            .friends()
+            .iter()
+            .any(|f| f.id == id && f.state == cowork_core::FriendState::Friend)
+    };
+
+    let id = teams::create(&a.ctx.store, &me(&a), "Street").unwrap();
+    assert!(teams::create(&a.ctx.store, &me(&a), "Second").is_err());
+    let code = teams::new_invite_code(&a.ctx.store, &id, &me(&a)).unwrap();
+
+    // Nobody knows anybody: the code alone brings B and C in.
+    for newcomer in [&b, &c] {
+        let (invite, already) = teams::join(&newcomer.ctx, &format!(" {code}\n")).unwrap();
+        assert_eq!((invite.name.as_str(), already), ("Street", false));
+        eventually("the newcomer has the team", || {
+            members(newcomer, &id).contains(&newcomer.id.to_owned())
+        })
+        .await;
+        eventually("the invitation is cleared", || teams::pending(&newcomer.ctx.store).is_empty()).await;
+    }
+    assert_eq!(members(&a, &id), ["aaaa", "bbbb", "cccc"]);
+
+    // B and C were never introduced, and find each other through the team.
+    eventually("the two newcomers know each other", || knows(&b, c.id) && knows(&c, b.id)).await;
+    // What a later move to signed permissions needs to know: who owned it, and who it introduced.
+    assert_eq!(teams::noted(&c.ctx.store, "owners", &id).as_deref(), Some(a.id));
+    assert_eq!(teams::noted(&c.ctx.store, "friends", a.id).as_deref(), Some(id.as_str()));
+
+    // A member cannot manage; the owner can, and an admin can.
+    assert!(teams::stop_invites(&b.ctx.store, &id, b.id).is_err());
+    assert!(teams::remove(&b.ctx.store, &id, b.id, c.id).is_err());
+    teams::set_role(&a.ctx.store, &id, a.id, b.id, true).unwrap();
+    let role_on_b = || teams::role(&b.ctx.store, &b.ctx.store.space(&id).unwrap(), b.id);
+    eventually("B hears it is an admin", || role_on_b() == Role::Admin).await;
+
+    // Removing somebody ends the code they know.
+    teams::remove(&a.ctx.store, &id, a.id, c.id).unwrap();
+    eventually("C hears it is out", || teams::current(&c.ctx.store, c.id).is_none()).await;
+    teams::join(&c.ctx, &code).unwrap();
+    settle().await;
+    settle().await;
+    assert_eq!(members(&a, &id), ["aaaa", "bbbb"]);
+
+    // The owner leaving hands the team to an admin.
+    teams::remove(&a.ctx.store, &id, a.id, a.id).unwrap();
+    eventually("B owns the team", || {
+        let space = b.ctx.store.space(&id).unwrap();
+        space.members.len() == 1 && teams::owner(&b.ctx.store, &space) == b.id
+    })
+    .await;
+}
+
+#[test]
+fn an_invite_code_reads_back() {
+    use crate::teams::Invite;
+    let invite = Invite {
+        secret: "s".into(),
+        team: "t".into(),
+        inviter: "i".into(),
+        name: "Noor's street. 14 June".into(),
+        code: "SYN1-ab.cd_ef".into(),
+    };
+    assert_eq!(Invite::decode(&invite.encode()), Some(invite));
+    assert_eq!(Invite::decode("SYN1-abc"), None);
+}

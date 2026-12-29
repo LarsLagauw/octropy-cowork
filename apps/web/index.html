@@ -123,7 +123,7 @@
         const shell = document.getElementById("boot-shell");
         const nativeOs = window.__TAURI_OS_PLUGIN_INTERNALS__?.os_type;
         // Match RootFrame's native macOS overlay-titlebar clearance before JS loads.
-        if (nativeOs === "macos") shell.style.paddingTop = "40px";
+        if (nativeOs === "macos" || window.__COWORK_OVERLAY_TITLE_BAR__) shell.style.paddingTop = "40px";
         const inSiteDialog = Boolean(document.documentElement.dataset.siteColorScheme);
         let theme = null;
         try {
@@ -142,7 +142,7 @@
         }
         if (inSiteDialog || localStorage.getItem("cowork:login") !== "true") {
           shell.style.background = "var(--bs-page)";
-          shell.innerHTML = `<svg class="bs-mark" viewBox="0 0 24 24"><path d="M17.364 5.636A9 9 0 1 0 17.364 18.364A1.7 1.7 0 0 0 14.96 15.96A5.6 5.6 0 1 1 14.96 8.04A1.7 1.7 0 0 0 17.364 5.636Z"/><path d="M18.6 9.4a2.6 2.6 0 1 1 0 5.2a2.6 2.6 0 1 1 0-5.2Z"/></svg>`;
+          shell.innerHTML = `<svg class="bs-mark" viewBox="0 0 24 24"><path d="M1.1 11.1A9 9 0 0 1 19.1 11.1H14.6A4.5 4.5 0 0 0 5.6 11.1ZM22.9 12.9A9 9 0 0 1 4.9 12.9H9.4A4.5 4.5 0 0 0 18.4 12.9Z"/></svg>`;
         } else {
           shell.innerHTML = `<div class="bs-rail"></div><div class="bs-content"></div>`;
         }

@@ -11,18 +11,6 @@ export type Person = {
   note?: string;
 };
 
-export type Team = {
-  id: string;
-  name: string;
-  members: {
-    id: string;
-    name: string;
-    me: boolean;
-    friend: boolean;
-    online: boolean;
-  }[];
-};
-
 export async function cowork<T = unknown>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,

@@ -89,43 +89,6 @@ fn names(data: &Data, ids: &Value) -> Value {
     json!({ "names": names })
 }
 
-fn team(data: &Data) -> Value {
-    let Some(space) = team_space(data) else { return json!({}) };
-    let owner = data
-        .store
-        .read(&space.id, |doc| doc.get_map("space").get("owner").map(|v| v.get_deep_value()))
-        .ok()
-        .flatten()
-        .and_then(|v| serde_json::to_value(v).ok())
-        .and_then(|v| v.as_str().map(str::to_owned))
-        .or_else(|| space.members.keys().next().cloned())
-        .unwrap_or_default();
-    let me = data.me().0;
-    let members: Vec<Value> = space
-        .members
-        .keys()
-        .map(|peer| {
-            // Everyone in a team can manage it: there is no server to enforce ranks.
-            let role = if *peer == owner { "owner" } else { "admin" };
-            json!({ "user_id": user_id(peer), "team_id": space.id, "role": role, "plan": "Free" })
-        })
-        .collect();
-    json!({
-        "team": {
-            "id": space.id,
-            "name": space.name,
-            "slug": "team",
-            "owner_id": user_id(if space.members.contains_key(&owner) { &owner } else { &me }),
-            "allow_non_admin_invites": true,
-            "crm_enabled": false,
-            "enterprise": false,
-            "prevent_completing_blocked_tasks": false,
-        },
-        "members": members,
-        "crm_member_access": {},
-    })
-}
-
 pub(crate) fn router() -> Router<Shared> {
     Router::new()
         .route(
@@ -157,19 +120,6 @@ pub(crate) fn router() -> Router<Shared> {
         // No agents live in this app; the page asks all the same.
         .route("/dss/agents", get(|| async { ok(json!([])) }))
         .route("/dss/harnesses/directory", get(|| async { ok(json!([])) }))
-        .route("/auth/team", get(|State(s): State<Shared>| async move { ok(team(&s.data)) }))
-        .route(
-            "/auth/team/user",
-            get(|State(s): State<Shared>| async move {
-                let team = team(&s.data);
-                ok(match team.get("team") {
-                    Some(t) => json!([t]),
-                    None => json!([]),
-                })
-            }),
-        )
-        .route("/auth/team/user/invites", get(|| async { ok(json!({ "invites": [] })) }))
-        .route("/auth/team/invites", get(|| async { ok(json!({ "invites": [] })) }))
 }
 
 async fn post_names(State(s): State<Shared>, bytes: Bytes) -> Answer {

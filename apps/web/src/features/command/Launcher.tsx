@@ -599,15 +599,13 @@ export function useCreateAction(): typeof runCreateAction {
 }
 export type { CreatableBlock, CreatableName } from './types';
 
-/** Entries that need upstream's servers or an AI model, and databases, which this app has no
- * backend for. */
+/** Entries that need upstream's servers or an AI model. */
 const ABSENT = new Set([
   'email',
   'routine',
   'agent',
   'form',
   'skill',
-  'database',
   // Task projects.
   'initiative',
 ]);

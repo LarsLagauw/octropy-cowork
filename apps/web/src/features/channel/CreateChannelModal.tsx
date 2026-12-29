@@ -33,7 +33,7 @@ import {
   RadioGroup,
   ToggleSwitch,
 } from '@ui';
-import { createMemo, createSignal, onCleanup, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, onCleanup, Show } from 'solid-js';
 import {
   chooseChannelPicture,
   useChannelPictureEditor,
@@ -90,6 +90,11 @@ export function CreateChannelModal() {
   ]);
   const team = () =>
     currentTeamQuery.isSuccess ? currentTeamQuery.data?.team : undefined;
+  // Without a team there is nobody to open a team channel to.
+  createEffect(() => {
+    if (visibility() === 'team' && currentTeamQuery.isSuccess && !team())
+      setVisibility('private');
+  });
   let nameInput: HTMLInputElement | undefined;
   let visibilityOptions: HTMLDivElement | undefined;
 

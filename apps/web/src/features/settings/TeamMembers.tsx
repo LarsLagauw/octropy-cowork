@@ -549,7 +549,7 @@ export function TeamMembers(props: { team: TeamSummary }) {
                   onClick={() => setShowInviteModal(true)}
                 >
                   <PlusIcon class="size-4" />
-                  Invite Human
+                  Invite people
                 </Button>
                 <Show when={canInviteAgents()}>
                   <Button
@@ -759,42 +759,6 @@ export function TeamMembers(props: { team: TeamSummary }) {
           </SettingsSection>
         </Show>
 
-        <Show when={isAdminOrOwner()}>
-          <SettingsSection title="Invite settings">
-            <SettingsCard>
-              <SettingsRow
-                label="Auto-join on domain"
-                description={autoJoinDescription()}
-                hideDescriptionOnMobile
-              >
-                <ToggleSwitch
-                  size="md"
-                  checked={!!autoJoinDomain()}
-                  disabled={
-                    toggleAutoJoinMutation.isPending || teamQuery.isLoading
-                  }
-                  onChange={handleToggleAutoJoin}
-                />
-              </SettingsRow>
-
-              <SettingsRow
-                label="Members can invite"
-                description="Let every team member invite people. When off, only admins and the owner can send invites."
-                hideDescriptionOnMobile
-              >
-                <ToggleSwitch
-                  size="md"
-                  checked={allowNonAdminInvites()}
-                  disabled={
-                    toggleNonAdminInvitesMutation.isPending ||
-                    teamQuery.isLoading
-                  }
-                  onChange={handleToggleNonAdminInvites}
-                />
-              </SettingsRow>
-            </SettingsCard>
-          </SettingsSection>
-        </Show>
       </SettingsPage>
 
       <RemoveTeamAgentDialog

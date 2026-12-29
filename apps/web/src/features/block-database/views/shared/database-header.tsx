@@ -41,11 +41,9 @@ export type DatabaseHeaderProps = {
   canEdit: boolean;
   activeTable: TableDetail | undefined;
   /** Feature-owned items of the tables' add menu, e.g. the table's forms. */
-  tableMenuItems: (() => JSX.Element) | undefined;
+  tableMenuItems?: () => JSX.Element;
   onSelectTable: (tableId: string) => void;
   onDelete: () => ResultAsync<void, DatabaseEntityFailure>;
-  openingChat: boolean;
-  onOpenChat: () => void;
 };
 
 /** Opens the Share dialog for a Cowork database, including form-editor provenance. */

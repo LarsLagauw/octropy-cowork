@@ -205,7 +205,7 @@ export function ActionMenu(props: {
   }
   const validActions = () =>
     availableActions(sortBySection(merged), {
-      databasesEnabled: false,
+      databasesEnabled: true,
       promptBlocksEnabled: hasPromptBlocks(props.editor),
       ignoreActionIds: props.ignoreActionIds,
       hasNodes: (dependencies) => props.editor.hasNodes(dependencies),

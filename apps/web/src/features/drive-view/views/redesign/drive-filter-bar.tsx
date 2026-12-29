@@ -297,9 +297,6 @@ export function DriveDesktopFilterBar(props: {
       data-testid="drive-filter-bar"
       class="flex shrink-0 flex-wrap items-center gap-2 border-b border-edge-muted bg-panel/45 px-4 py-2"
     >
-
-      <div class="h-4 w-px shrink-0 bg-edge-muted" aria-hidden="true" />
-
       <Show when={filters.isShared()}>
         <Tabs<DriveShareScope>
           size="sm"

@@ -105,6 +105,10 @@ fn copy_into(data: &Data, id: &str, name: &str, space: &str) -> Result<Item> {
     if matches!(original.kind.as_str(), "folder" | "channel" | "call") {
         bail!("this cannot be copied");
     }
+    // A database's rows live in its own document, under ids the copy must not share.
+    if original.kind == "database" {
+        return crate::databases::duplicate(data, id, name, space);
+    }
     let mut facts = Value::Object(original.meta.clone());
     facts["name"] = json!(name);
     facts["owner"] = json!(data.me().0);
@@ -168,7 +172,7 @@ pub fn set_sharing(data: &Data, id: &str, policy: &Value) -> Result<()> {
         let team = crate::account::team_space(data);
         match (level.is_null(), team) {
             (false, Some(team)) => to.push(team.id),
-            (false, None) => bail!("make a team first, in Settings, Profile & friends"),
+            (false, None) => bail!("make a team first, in Settings, Team"),
             (true, Some(team)) if found.space == team.id => {
                 bail!("something shared cannot be made private again")
             }

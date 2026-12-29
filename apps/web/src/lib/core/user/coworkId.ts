@@ -9,7 +9,7 @@ export type CoworkId = string & { readonly [CoworkIdBrand]: never };
  * Type guard to check if a string is a valid CoworkId.
  */
 export function isCoworkId(str: string): str is CoworkId {
-  return str.startsWith('cowork|') && str.slice(6).includes('@');
+  return str.startsWith('cowork|') && str.slice('cowork|'.length).includes('@');
 }
 
 /**
@@ -24,7 +24,7 @@ export function tryCoworkId(str: string): CoworkId | undefined {
  * Extracts the email from a CoworkId.
  */
 export function coworkIdToEmail(id: CoworkId): string {
-  return id.slice(6);
+  return id.slice('cowork|'.length);
 }
 
 /**

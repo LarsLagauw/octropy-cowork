@@ -1,3 +1,4 @@
+import { useUserId } from '@core/context/user';
 import { toast } from '@core/component/Toast/Toast';
 import {
   getLinkShareScope,
@@ -14,8 +15,11 @@ import {
   useDeleteTeamMutation,
   usePatchTeamMutation,
 } from '@queries/team/teams';
+import { queryClient } from '@queries/client';
+import { teamKeys } from '@queries/team/keys';
+import { useRemoveUserFromTeamMutation } from '@queries/team/members';
 import type { Team as TeamSummary } from '@service-auth/generated/schemas/team';
-import { Button, CopyButton, Dialog, Panel, Tabs, Tooltip } from '@ui';
+import { Button, confirmDialog, CopyButton, Dialog, Panel, Tabs, Tooltip } from '@ui';
 import { Spinner } from '@ui/components/Spinner';
 import { createSignal, Show } from 'solid-js';
 import { SettingsSelect } from './components/settings-select';
@@ -83,7 +87,7 @@ function SaveCancelButtons(props: {
   );
 }
 
-/** Team › General: name, slug, link sharing, and deletion. */
+/** Team › General: the name, and leaving or deleting the team. */
 export function TeamGeneral(props: { team: TeamSummary }) {
   const { teamQuery, isOwner, isAdminOrOwner } = useTeamViewer(
     () => props.team
@@ -91,6 +95,35 @@ export function TeamGeneral(props: { team: TeamSummary }) {
 
   const patchTeamMutation = usePatchTeamMutation();
   const deleteTeamMutation = useDeleteTeamMutation();
+  const removeUserMutation = useRemoveUserFromTeamMutation();
+  const userId = useUserId();
+
+  const leaveTeam = () =>
+    confirmDialog(
+      {
+        title: 'Leave team',
+        body: `You will stop seeing what ${props.team.name} shares. To come back you need a new invite code.`,
+        confirmLabel: 'Leave',
+        tone: 'danger',
+      },
+      {
+        save: async () => {
+          const me = userId();
+          if (!me) return false;
+          try {
+            await removeUserMutation.mutateAsync({
+              teamId: props.team.id,
+              userId: me,
+            });
+          } catch {
+            toast.failure('Could not leave the team');
+            return false;
+          }
+          await queryClient.invalidateQueries({ queryKey: teamKeys._def });
+          return true;
+        },
+      }
+    );
 
   const [showDeleteTeamModal, setShowDeleteTeamModal] = createSignal(false);
   const [deleteConfirmation, setDeleteConfirmation] = createSignal('');
@@ -263,7 +296,16 @@ export function TeamGeneral(props: { team: TeamSummary }) {
       <SettingsPage
         title="Team"
         actions={
-          <Show when={isOwner()}>
+          <Show
+            when={isOwner()}
+            fallback={
+              <Show when={teamQuery.isSuccess}>
+                <Button variant="danger" size="sm" onClick={() => leaveTeam()}>
+                  Leave team
+                </Button>
+              </Show>
+            }
+          >
             <Button
               variant="danger"
               size="sm"
@@ -279,7 +321,7 @@ export function TeamGeneral(props: { team: TeamSummary }) {
           <SettingsCard>
             <SettingsRow
               label="Name"
-              description="What your team is called — shown in invitations and billing."
+              description="What your team is called — shown to the people you invite."
               hideDescriptionOnMobile
             >
               <Show
@@ -324,123 +366,9 @@ export function TeamGeneral(props: { team: TeamSummary }) {
               </Show>
             </SettingsRow>
 
-            <SettingsRow
-              label="Slug"
-              description="Short code in task references like ENG-42 (GitHub, branch names)."
-              hideDescriptionOnMobile
-            >
-              <Show
-                when={isOwner()}
-                fallback={
-                  <ReadOnlyField
-                    value={props.team.slug}
-                    tooltip="Only the team owner can change the team slug."
-                  />
-                }
-              >
-                <div class="flex items-center gap-2">
-                  <div class="flex flex-col items-end gap-1 min-w-0">
-                    <input
-                      type="text"
-                      value={teamSlugValue()}
-                      onInput={(e) =>
-                        handleTeamSlugChange(e.currentTarget.value)
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          if (canSaveTeamSlug()) handleSaveTeamSlug();
-                        } else if (e.key === 'Escape') {
-                          handleCancelTeamSlugEdit();
-                          e.currentTarget.blur();
-                        }
-                      }}
-                      placeholder="Enter team slug"
-                      class="settings-input w-56 mobile:w-32"
-                      aria-invalid={!!teamSlugError()}
-                    />
-                    <Show when={teamSlugError()}>
-                      <p class="text-xs text-failure-ink text-right">
-                        {teamSlugError()}
-                      </p>
-                    </Show>
-                    <Show when={normalizedTeamSlugPreview()}>
-                      <p class="text-xs text-ink-muted text-right">
-                        Will save as {normalizedTeamSlugPreview()}
-                      </p>
-                    </Show>
-                  </div>
-                  <Show when={hasTeamSlugInputChanged()}>
-                    <SaveCancelButtons
-                      onSave={handleSaveTeamSlug}
-                      onCancel={handleCancelTeamSlugEdit}
-                      saveDisabled={!canSaveTeamSlug()}
-                      pending={patchTeamMutation.isPending}
-                    />
-                  </Show>
-                </div>
-              </Show>
-            </SettingsRow>
-
-            <SettingsRow
-              label="GitHub autolink"
-              description={
-                <>
-                  Use <code>{props.team.slug}-</code> as the reference prefix in
-                  GitHub, then paste this target URL.
-                </>
-              }
-              hideDescriptionOnMobile
-            >
-              <CopyButton
-                variant="secondary"
-                size="sm"
-                onClick={handleCopyGithubAutolinkUrl}
-                icon={<CopyIcon class="size-4" />}
-              >
-                Copy target URL
-              </CopyButton>
-            </SettingsRow>
-
-            <Show when={isAdminOrOwner()}>
-              <SettingsRow
-                label="Default link sharing"
-                description="The link-sharing scope newly shared items start with. None means link sharing starts off."
-                hideDescriptionOnMobile
-              >
-                {/* The three options need about 550px side by side, which a
-                    720px page leaves inside its padding and the row's; a
-                    narrower page picks the same scope from a dropdown. */}
-                <Tabs
-                  touch="segmented"
-                  aria-label="Default link sharing scope"
-                  size="sm"
-                  class="@max-[720px]/settings-page:hidden"
-                  value={defaultLinkShare()}
-                  options={LINK_SHARE_SCOPE_OPTIONS.map((option) => ({
-                    ...option,
-                    disabled: linkShareDisabled(),
-                  }))}
-                  onChange={handleChangeDefaultLinkShare}
-                />
-                <SettingsSelect
-                  label="Default link sharing scope"
-                  class="w-60 @[720px]/settings-page:hidden"
-                  options={LINK_SHARE_SCOPE_OPTIONS.map((option) => ({
-                    id: option.value,
-                    name: option.label,
-                  }))}
-                  value={defaultLinkShare()}
-                  onChange={handleSelectDefaultLinkShare}
-                  disabled={linkShareDisabled()}
-                />
-              </SettingsRow>
-            </Show>
           </SettingsCard>
         </SettingsSection>
 
-        <Show when={isAdminOrOwner()}>
-          <TeamAccountManagers />
-        </Show>
       </SettingsPage>
 
       <Dialog

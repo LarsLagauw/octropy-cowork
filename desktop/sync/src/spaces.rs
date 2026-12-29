@@ -105,6 +105,9 @@ pub fn create_team(store: &Store, name: &str, members: &[(String, String)]) -> R
     let name = clean(name)?;
     let id = uuid::Uuid::new_v4().to_string();
     store.create_space(&id, name, SpaceKind::Team, members)?;
+    if let Some((owner, _)) = members.first() {
+        store.write(&id, |doc| Ok(doc.get_map("space").insert("owner", owner.as_str())?))?;
+    }
     Ok(id)
 }
 

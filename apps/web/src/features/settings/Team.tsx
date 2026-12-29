@@ -1,3 +1,4 @@
+import { cowork } from '@app/features/octropy-people/api';
 import { confirmJoiningTeam } from '@app/features/team-invitations/confirm-join-team';
 import { t } from '@app/lib/i18n';
 import { usePending } from '@app/observability/flow';
@@ -13,7 +14,9 @@ import {
   useRejectInvitationMutation,
   useUserInvitesQuery,
 } from '@queries/team/invitations';
-import { useInviteToTeamMutation } from '@queries/team/invites';
+import { useJoinTeamByInviteLinkMutation } from '@queries/team/invite-link';
+import { queryClient } from '@queries/client';
+import { teamKeys } from '@queries/team/keys';
 import {
   useCreateTeamWithInvitesMutation,
   useCurrentTeamQuery,
@@ -22,14 +25,14 @@ import {
 } from '@queries/team/teams';
 import type { Team as TeamSummary } from '@service-auth/generated/schemas/team';
 import type { TeamInviteDetails } from '@service-auth/generated/schemas/teamInviteDetails';
-import { Button, cn, Dialog, Panel, Tooltip } from '@ui';
+import { Button, cn, Dialog, Panel } from '@ui';
 import { Spinner } from '@ui/components/Spinner';
+import { useQuery } from '@tanstack/solid-query';
 import {
   type Accessor,
   createMemo,
   createSignal,
   For,
-  Index,
   type JSX,
   Match,
   Show,
@@ -39,171 +42,8 @@ import {
 import { z } from 'zod';
 import { SettingsPageSkeleton } from './components/settings-skeletons';
 import { SettingsCard, SettingsPage, SettingsSection } from './primitives';
-import {
-  CopyTeamInviteLinkButton,
-  TeamInviteLinkSection,
-} from './TeamInviteLinkSection';
+import { TeamInviteLinkSection } from './TeamInviteLinkSection';
 import { isTeamAdminOrOwner } from './teamMemberPermissions';
-
-const emailSchema = z.string().email();
-
-type InviteEntry = { email: string };
-
-const EMPTY_INVITE: InviteEntry = { email: '' };
-
-function InviteEntryRow(props: {
-  entry: InviteEntry;
-  onEmailChange: (email: string) => void;
-  onBlur: () => void;
-  onRemove: () => void;
-  showRemove: boolean;
-  error?: string;
-}) {
-  return (
-    <div class="flex flex-col gap-1">
-      <div class="flex items-center gap-2">
-        <input
-          type="text"
-          value={props.entry.email}
-          onInput={(e) => props.onEmailChange(e.currentTarget.value)}
-          onBlur={() => props.onBlur()}
-          placeholder="Enter email address"
-          class="settings-input flex-1 min-w-0"
-          aria-invalid={!!props.error}
-        />
-        <Show when={props.showRemove}>
-          <Tooltip label="Remove">
-            <Button
-              variant="secondary"
-              size="icon-sm"
-              class="shrink-0 focus:border-accent"
-              tabIndex={0}
-              onClick={props.onRemove}
-            >
-              <XIcon class="size-4" />
-            </Button>
-          </Tooltip>
-        </Show>
-      </div>
-      <Show when={props.error}>
-        <p class="text-xs text-failure-ink">{props.error}</p>
-      </Show>
-    </div>
-  );
-}
-
-function getEmailError(
-  email: string,
-  existingEmails: string[],
-  excludeIndex?: number
-): string | undefined {
-  const trimmed = email.trim();
-  if (trimmed === '') return undefined;
-  if (!emailSchema.safeParse(trimmed).success) return 'Invalid email address';
-  const isDuplicate = existingEmails.some(
-    (existing, i) =>
-      i !== excludeIndex && existing.toLowerCase() === trimmed.toLowerCase()
-  );
-  if (isDuplicate) return 'Email already added';
-  return undefined;
-}
-
-function validateInviteEmails(invites: InviteEntry[]): {
-  errors: (string | undefined)[];
-  hasError: boolean;
-} {
-  const emails = invites.map((i) => i.email);
-  const errors = invites.map((inv, i) => getEmailError(inv.email, emails, i));
-  return { errors, hasError: errors.some((e) => e !== undefined) };
-}
-
-function InviteEmailsInput(props: {
-  invites: InviteEntry[];
-  onChange: (invites: InviteEntry[]) => void;
-  errors: (string | undefined)[];
-  onErrorsChange: (errors: (string | undefined)[]) => void;
-}) {
-  const existingEmails = () => props.invites.map((i) => i.email);
-
-  const validateEmail = (index: number) => {
-    const error = getEmailError(
-      props.invites[index]?.email ?? '',
-      existingEmails(),
-      index
-    );
-    const next = [...props.errors];
-    next[index] = error;
-    props.onErrorsChange(next);
-    return !error;
-  };
-
-  const updateEmail = (index: number, email: string) => {
-    const updated = [...props.invites];
-    updated[index] = { ...updated[index], email };
-    props.onChange(updated);
-    if (props.errors[index]) {
-      const next = [...props.errors];
-      next[index] = undefined;
-      props.onErrorsChange(next);
-    }
-  };
-
-  let containerRef: HTMLDivElement | undefined;
-
-  const addRow = () => {
-    props.onChange([...props.invites, { email: '' }]);
-    requestAnimationFrame(() => {
-      const inputs = containerRef?.querySelectorAll('input[type="text"]');
-      const lastInput = inputs?.[inputs.length - 1] as
-        | HTMLInputElement
-        | undefined;
-      lastInput?.focus();
-    });
-  };
-
-  const removeRow = (index: number) => {
-    props.onChange(props.invites.filter((_, i) => i !== index));
-    props.onErrorsChange(props.errors.filter((_, i) => i !== index));
-  };
-
-  const lastInvite = () => props.invites[props.invites.length - 1];
-  const lastError = () => props.errors[props.errors.length - 1];
-  const canAddRow = () => {
-    const last = lastInvite();
-    return last?.email.trim() !== '' && !lastError();
-  };
-
-  return (
-    <div ref={containerRef} class="flex flex-col gap-2">
-      <Show when={props.invites.length > 0}>
-        <div class="flex flex-col gap-2 max-h-72 overflow-y-auto">
-          <Index each={props.invites}>
-            {(entry, index) => (
-              <InviteEntryRow
-                entry={entry()}
-                onEmailChange={(email) => updateEmail(index, email)}
-                onBlur={() => validateEmail(index)}
-                onRemove={() => removeRow(index)}
-                showRemove={props.invites.length > 1}
-                error={props.errors[index]}
-              />
-            )}
-          </Index>
-        </div>
-      </Show>
-      <Button
-        variant="secondary"
-        class="w-full justify-center focus:border-accent"
-        tabIndex={0}
-        disabled={!canAddRow()}
-        onClick={addRow}
-      >
-        <PlusIcon class="size-4" />
-        Add another
-      </Button>
-    </div>
-  );
-}
 
 function InviterName(props: { inviterId: string }) {
   const displayName = () => getDisplayName(tryCoworkId(props.inviterId));
@@ -335,11 +175,6 @@ export function CreateTeamDialog(props: {
   const [teamNameError, setTeamNameError] = createSignal<string | undefined>(
     undefined
   );
-  const [invites, setInvites] = createSignal<InviteEntry[]>([EMPTY_INVITE]);
-  const [inviteErrors, setInviteErrors] = createSignal<(string | undefined)[]>(
-    []
-  );
-
   const createTeamMutation = useCreateTeamWithInvitesMutation();
 
   const charCountColor = () => {
@@ -356,12 +191,6 @@ export function CreateTeamDialog(props: {
     return result.success;
   };
 
-  const validateInvites = () => {
-    const { errors, hasError } = validateInviteEmails(invites());
-    setInviteErrors(errors);
-    return !hasError;
-  };
-
   const handleTeamNameChange = (value: string) => {
     setTeamName(value);
     if (teamNameError()) {
@@ -370,27 +199,12 @@ export function CreateTeamDialog(props: {
   };
 
   const handleCreate = () => {
-    const isTeamNameValid = validateTeamName();
-    const areInvitesValid = validateInvites();
-
-    if (!isTeamNameValid || !areInvitesValid) {
-      return;
-    }
+    if (!validateTeamName()) return;
 
     const result = teamNameSchema.safeParse(teamName());
     if (!result.success) return;
 
-    const inviteEntries = invites()
-      .filter((i) => i.email.trim() !== '')
-      .map((i) => ({ email: i.email.trim() }));
-
-    createTeamMutation.mutate(
-      {
-        name: result.data,
-        invites: inviteEntries.length > 0 ? inviteEntries : undefined,
-      },
-      { onSuccess: props.onClose }
-    );
+    createTeamMutation.mutate({ name: result.data }, { onSuccess: props.onClose });
   };
 
   return (
@@ -433,17 +247,6 @@ export function CreateTeamDialog(props: {
               <p class="text-xs text-failure-ink">{teamNameError()}</p>
             </Show>
           </div>
-          <div class="flex flex-col gap-1">
-            <label class="text-sm text-ink-muted">
-              Invite members (optional)
-            </label>
-            <InviteEmailsInput
-              invites={invites()}
-              onChange={setInvites}
-              errors={inviteErrors()}
-              onErrorsChange={setInviteErrors}
-            />
-          </div>
           <div class="flex justify-end gap-1 pt-2">
             <Button
               variant="ghost"
@@ -454,11 +257,7 @@ export function CreateTeamDialog(props: {
             </Button>
             <Button
               variant="secondary"
-              disabled={
-                createTeamMutation.isPending ||
-                !!teamNameError() ||
-                inviteErrors().some((e) => e !== undefined)
-              }
+              disabled={createTeamMutation.isPending || !!teamNameError()}
               onClick={handleCreate}
             >
               <Show when={createTeamMutation.isPending} fallback="Create Team">
@@ -473,193 +272,142 @@ export function CreateTeamDialog(props: {
 }
 
 /**
- * Invite people to an existing team by email. After sending invites, a second step asks the
- * inviter to give the invitees a heads-up with the team's invite link: an
- * email from someone they expect is far more likely to be opened.
+ * Invite people to the team: each pastes the team's invite code into their own
+ * app. There is no email to send from here.
  */
 export function InviteToTeamDialog(props: {
   teamId: string;
-  /** Team admins and owners may reset or turn off the invite link. */
+  /** Team admins and owners may replace or turn off the invite code. */
   canManageLink: boolean;
   open: boolean;
   onClose: () => void;
 }) {
-  const inviteToTeamMutation = useInviteToTeamMutation();
-  // The addresses just invited; set once sending succeeds to show the
-  // heads-up step.
-  const [sent, setSent] = createSignal<string[]>();
-  // Bumped when the dialog closes, so a send that finishes after the inviter
-  // dismissed it cannot reopen on the heads-up step.
-  let submission = 0;
-  const [invites, setInvites] = createSignal<InviteEntry[]>([EMPTY_INVITE]);
-  const [inviteErrors, setInviteErrors] = createSignal<(string | undefined)[]>(
-    []
+  return (
+    <Dialog open={props.open} onOpenChange={(open) => !open && props.onClose()}>
+      <Panel depth={2} class="max-h-[75vh] w-full text-ink rounded-xl">
+        <Panel.Header class="px-3 gap-2 mobile:px-5">
+          <Dialog.CloseButton as={Button} variant="ghost" size="icon-sm">
+            <XIcon class="size-4 touch:size-6 shrink-0 pointer-events-none" />
+          </Dialog.CloseButton>
+          <Dialog.Title as="span" class="text-base font-medium p-0 m-0">
+            Invite to Team
+          </Dialog.Title>
+        </Panel.Header>
+        <Panel.Body>
+          <div class="px-5 py-5">
+            <TeamInviteLinkSection
+              teamId={props.teamId}
+              canManage={props.canManageLink}
+            />
+          </div>
+        </Panel.Body>
+        <Panel.Footer class="justify-end gap-2 px-4 py-3">
+          <Button variant="primary" onClick={props.onClose}>
+            Done
+          </Button>
+        </Panel.Footer>
+      </Panel>
+    </Dialog>
   );
+}
 
-  const hasValidInvites = () => {
-    const inv = invites();
-    const hasNonEmptyEmail = inv.some((i) => i.email.trim() !== '');
-    const hasNoErrors = !inviteErrors().some((e) => e !== undefined);
-    return hasNonEmptyEmail && hasNoErrors;
-  };
-
-  const validateInvites = () => {
-    const { errors, hasError } = validateInviteEmails(invites());
-    setInviteErrors(errors);
-    return !hasError;
-  };
-
-  const close = () => {
-    setInvites([EMPTY_INVITE]);
-    setInviteErrors([]);
-    setSent(undefined);
-    submission += 1;
-    props.onClose();
-  };
-
-  const handleInvite = () => {
-    if (!validateInvites()) return;
-
-    const inviteEntries = invites()
-      .filter((i) => i.email.trim() !== '')
-      .map((i) => ({ email: i.email.trim() }));
-    if (inviteEntries.length === 0) return;
-
-    const current = submission;
-    inviteToTeamMutation.mutate(
-      {
-        teamId: props.teamId,
-        request: { invites: inviteEntries, is_agent: false },
-      },
+/** Joining with a code somebody sent, and waiting for them to answer. */
+function JoinWithCode() {
+  const [code, setCode] = createSignal('');
+  const join = useJoinTeamByInviteLinkMutation();
+  const waiting = useQuery(() => ({
+    queryKey: ['cowork', 'team', 'joins'],
+    queryFn: async () => {
+      const answer = await cowork<{
+        joins: { team_id: string; team_name: string }[];
+      }>('GET', 'team/joins');
+      // The team arrives from their computer, not as an answer: look again.
+      void queryClient.invalidateQueries({ queryKey: teamKeys._def });
+      return answer.joins;
+    },
+    refetchInterval: 3000,
+    staleTime: 0,
+  }));
+  const submit = () => {
+    const token = code().trim();
+    if (!token) return;
+    join.mutate(
+      { token },
       {
         onSuccess: () => {
-          if (current !== submission) return;
-          setSent(inviteEntries.map((entry) => entry.email));
+          setCode('');
+          void waiting.refetch();
         },
       }
     );
   };
 
   return (
-    <Dialog open={props.open} onOpenChange={(open) => !open && close()}>
-      <Panel depth={2} class="max-h-[75vh] w-full text-ink rounded-xl">
-        {/* A phone sheet has no close button, so its title takes the body's
-            inset. */}
-        <Panel.Header class="px-3 gap-2 mobile:px-5">
-          <Dialog.CloseButton as={Button} variant="ghost" size="icon-sm">
-            <XIcon class="size-4 touch:size-6 shrink-0 pointer-events-none" />
-          </Dialog.CloseButton>
-          <Dialog.Title as="span" class="text-base font-medium p-0 m-0">
-            <Show when={sent()} fallback="Invite to Team">
-              Let them know it's coming
-            </Show>
-          </Dialog.Title>
-        </Panel.Header>
-
-        <Show when={sent()}>
-          {(emails) => (
-            <InviteHeadsUpStep
-              teamId={props.teamId}
-              emails={emails()}
-              onDone={close}
-            />
-          )}
-        </Show>
-        <Show when={!sent()}>
-          <Panel.Body>
-            <div class="flex flex-col gap-5 px-5 py-5">
-              <TeamInviteLinkSection
-                teamId={props.teamId}
-                canManage={props.canManageLink}
-              />
-              <div class="h-px shrink-0 bg-edge-muted" />
-              <div class="flex flex-col gap-3">
-                <div class="text-sm font-medium text-ink">Invite by email</div>
-                <InviteEmailsInput
-                  invites={invites()}
-                  onChange={setInvites}
-                  errors={inviteErrors()}
-                  onErrorsChange={setInviteErrors}
-                />
+    <SettingsSection title="Join a team">
+      <SettingsCard>
+        <div class="flex flex-col gap-3 px-6 py-5">
+          <Show
+            when={waiting.data?.[0]}
+            keyed
+            fallback={
+              <>
+                <p class="text-xs text-ink-muted">
+                  Paste the invite code a team member sent you.
+                </p>
+                <div class="flex gap-2">
+                  <input
+                    aria-label="Invite code"
+                    class="settings-input w-full"
+                    placeholder="TEAM1.…"
+                    value={code()}
+                    onInput={(e) => setCode(e.currentTarget.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && submit()}
+                  />
+                  <Button
+                    variant="secondary"
+                    class="shrink-0"
+                    disabled={!code().trim() || join.isPending}
+                    onClick={submit}
+                  >
+                    Join
+                  </Button>
+                </div>
+                <Show when={join.error}>
+                  {(error) => (
+                    <p class="text-xs text-failure-ink" role="alert">
+                      {error().message}
+                    </p>
+                  )}
+                </Show>
+              </>
+            }
+          >
+            {(team) => (
+              <div class="flex items-center justify-between gap-4">
+                <p class="text-sm text-ink-muted" role="status">
+                  Waiting to join <span class="text-ink">{team.team_name}</span>
+                  . The person who sent the code needs Cowork open.
+                </p>
+                <Button
+                  variant="ghost"
+                  class="shrink-0"
+                  onClick={() =>
+                    fireAndForget(
+                      cowork('DELETE', `team/joins/${team.team_id}`).then(() =>
+                        waiting.refetch()
+                      ),
+                      'team-invite'
+                    )
+                  }
+                >
+                  Cancel
+                </Button>
               </div>
-            </div>
-          </Panel.Body>
-          <Panel.Footer class="justify-end gap-2 px-4 py-3">
-            <Button
-              variant="ghost"
-              disabled={inviteToTeamMutation.isPending}
-              onClick={close}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              disabled={!hasValidInvites() || inviteToTeamMutation.isPending}
-              onClick={handleInvite}
-            >
-              <Show
-                when={inviteToTeamMutation.isPending}
-                fallback={
-                  invites().length > 1
-                    ? `Send ${invites().length} invites`
-                    : 'Send invite'
-                }
-              >
-                <Spinner size="sm" decorative />
-              </Show>
-            </Button>
-          </Panel.Footer>
-        </Show>
-      </Panel>
-    </Dialog>
-  );
-}
-
-/**
- * The invite dialog's second step: the email is on its way, now nudge the
- * inviter to send the team's invite link through a channel the invitees
- * already read.
- */
-function InviteHeadsUpStep(props: {
-  teamId: string;
-  emails: string[];
-  onDone: () => void;
-}) {
-  return (
-    <>
-      <Panel.Body>
-        <div class="flex flex-col gap-3 px-5 py-5">
-          <div class="flex flex-col gap-1">
-            <div class="text-sm text-ink">
-              <Show
-                when={props.emails.length === 1}
-                fallback={`Invites sent to ${props.emails.length} people`}
-              >
-                Invite sent to{' '}
-                <span class="font-medium">{props.emails[0]}</span>
-              </Show>
-            </div>
-            <div class="text-sm text-ink-muted">
-              Invite emails from Cowork are easy to miss. Send the invite link in
-              Slack, a text, or your own email so they know to look for it.
-            </div>
-          </div>
-          <Show when={props.emails.length > 1}>
-            <ul class="flex max-h-40 flex-col gap-0.5 overflow-y-auto text-xs text-ink-muted">
-              <For each={props.emails}>
-                {(email) => <li class="truncate">{email}</li>}
-              </For>
-            </ul>
+            )}
           </Show>
         </div>
-      </Panel.Body>
-      <Panel.Footer class="justify-end gap-2 px-4 py-3">
-        <CopyTeamInviteLinkButton teamId={props.teamId} />
-        <Button variant="primary" onClick={() => props.onDone()}>
-          Done
-        </Button>
-      </Panel.Footer>
-    </>
+      </SettingsCard>
+    </SettingsSection>
   );
 }
 
@@ -686,6 +434,8 @@ function EmptyTeamState() {
           </div>
         </SettingsCard>
       </SettingsSection>
+
+      <JoinWithCode />
 
       <Show when={showCreateModal()}>
         <CreateTeamDialog

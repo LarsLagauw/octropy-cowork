@@ -4,9 +4,9 @@ import type { FeatureFlagSource } from './source';
 /**
  * The features this app has. Upstream decides them per user on its servers; here they are a
  * fixed list. Everything not named is off: AI, billing, hosted integrations, email, calendar
- * sync, CRM, tours and promotions, and what this app has no backend for: databases, task
- * projects, time tracking, activity feeds, version history, templates, custom task statuses, and
- * Word and PowerPoint editing.
+ * sync, CRM, tours and promotions, and what this app has no backend for: task projects, time
+ * tracking, activity feeds, version history, templates, custom task statuses, and Word and
+ * PowerPoint editing.
  */
 const ON: ReadonlySet<FlagKey> = new Set<FlagKey>([
   // The normalized cache is a second database in the page; the server is on this computer.

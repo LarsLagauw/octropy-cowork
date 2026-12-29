@@ -477,7 +477,8 @@ export const ENABLE_MARKDOWN_AI_GENERATE = defineFlag({
 
 export const ENABLE_UNIFIED_LIST_AI_INPUT = defineFlag({
   env: 'ENABLE_UNIFIED_LIST_AI_INPUT',
-  default: true,
+  // There is no AI in this app.
+  default: false,
 }).enabled;
 
 export const ENABLE_EMAIL_SCHEDULED_SEND = defineFlag({

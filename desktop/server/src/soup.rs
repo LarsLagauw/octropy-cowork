@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use crate::channels::{self, Message};
 use crate::data::{Data, Item, PERSONAL, parse_time, time};
 use crate::notify::{self, Notification};
-use crate::properties;
+use crate::{databases, properties};
 
 /// Everything a list needs to know once, instead of once per item.
 pub struct View<'a> {
@@ -58,6 +58,7 @@ impl<'a> View<'a> {
             "folder" => "GraphqlSoupProject",
             "channel" => "GraphqlSoupChannel",
             "database" => "GraphqlSoupDatabase",
+            "row" => "GraphqlSoupDatabaseRow",
             "call" => "GraphqlSoupCall",
             _ => "GraphqlSoupDocument",
         }
@@ -69,6 +70,7 @@ impl<'a> View<'a> {
             "channel" => "CHANNEL",
             "call" => "CALL",
             "database" => "DATABASE",
+            "row" => "DATABASE_ROW",
             _ => "DOCUMENT",
         }
     }
@@ -84,6 +86,9 @@ impl<'a> View<'a> {
         }
         if item.kind == "call" {
             return self.call(item);
+        }
+        if item.kind == "row" {
+            return databases::row_item(item);
         }
         let owner = item.owner();
         let created = time(item.created);
@@ -263,9 +268,14 @@ impl<'a> View<'a> {
             "folder" => "projectFilter",
             "channel" => "channelFilter",
             "database" => "databaseFilter",
+            "row" => "databaseRowFilter",
             "call" => "callFilter",
             _ => "documentFilter",
         };
+        // Databases and their rows are listed only where a filter asks for them.
+        if matches!(key, "databaseFilter" | "databaseRowFilter") && filters[key].is_null() {
+            return false;
+        }
         if filters["favoritesOnly"] == true && !self.is_favorite(&item.id) {
             return false;
         }
@@ -310,6 +320,7 @@ impl<'a> View<'a> {
             "hiddenInDrive" => value == false,
             "shareSource" => (text == "TEAM_OR_CHANNEL") == shared,
             "teamId" => item.space == text,
+            "tableId" => item.text("tableId") == Some(text),
             "channelType" => {
                 let kind = channels::channel_type(self.data, item);
                 kind.eq_ignore_ascii_case(text)
@@ -381,11 +392,18 @@ impl<'a> View<'a> {
 
     /// Items that pass `filters`, newest first unless asked otherwise.
     pub fn select(&self, filters: &Value, method: &str, property: &str, ascending: bool) -> Vec<(Item, String)> {
-        let trash_wanted = |i: &Item| i.kind == "database" && !filters["databaseFilter"].is_null();
+        // A trashed database is listed only where the filter asks for trashed ones.
+        let trashed = filters["databaseFilter"].to_string().contains("\"trashed\":true");
+        let trash_wanted = |i: &Item| i.kind == "database" && trashed;
+        // A database's rows are listed only when a filter asks for rows.
+        let database_rows = (!filters["databaseRowFilter"].is_null())
+            .then(|| databases::rows(self.data, &filters["databaseRowFilter"]))
+            .unwrap_or_default();
         let mut rows: Vec<(Item, String)> = self
             .data
             .items(&crate::data::ITEM_KINDS)
             .into_iter()
+            .chain(database_rows)
             .filter(|i| i.trashed().is_none() || trash_wanted(i))
             .filter(|i| i.kind != "channel" || self.listed_channel(i))
             .filter(|i| self.matches(i, filters))
