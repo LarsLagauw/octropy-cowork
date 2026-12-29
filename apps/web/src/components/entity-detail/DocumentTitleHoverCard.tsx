@@ -1,0 +1,84 @@
+import { useQuickAccess } from '@core/context/quickAccess';
+import { type DateValue, formatDate } from '@core/util/date';
+import { OwnerLabel } from '@entity/owner/owner-display';
+import { queryReadyGate } from '@queries/gate';
+import { useSoupItemsQuery } from '@queries/soup/items';
+import { HoverCard } from '@ui';
+import { type ParentProps, Show } from 'solid-js';
+import {
+  documentMetadataOptions,
+  documentMetadataSoupInput,
+} from './document-metadata-query';
+
+type DocumentTitleProps = {
+  documentId: string;
+  name: string;
+  ownerId?: string;
+  createdAt?: DateValue | null;
+  updatedAt?: DateValue | null;
+};
+
+function DocumentTitleDetails(props: DocumentTitleProps) {
+  const quickAccess = useQuickAccess();
+  const cached = () => {
+    const item = quickAccess.getById(props.documentId);
+    return item?.kind === 'entity' ? item : undefined;
+  };
+  const metadata = useSoupItemsQuery(
+    () => documentMetadataSoupInput(props.documentId),
+    () => documentMetadataOptions(props.documentId)
+  );
+  const resolved = () =>
+    queryReadyGate(metadata)
+      ? metadata.data.entities.find((item) => item.id === props.documentId)
+      : undefined;
+  const ownerId = () =>
+    props.ownerId ?? cached()?.data.ownerId ?? resolved()?.ownerId;
+  const updatedAt = () =>
+    props.updatedAt ?? cached()?.timestamps.updatedAt ?? resolved()?.updatedAt;
+  const createdAt = () =>
+    props.createdAt ?? cached()?.timestamps.createdAt ?? resolved()?.createdAt;
+  const timestamp = (value: DateValue | null | undefined) =>
+    value ? formatDate(value, { showTime: true }) : 'Not available';
+
+  return (
+    <div
+      class="w-full text-ink"
+      role="group"
+      aria-label={`Details for ${props.name}`}
+    >
+      <div class="flex min-h-6 min-w-0 items-center pb-3 text-xs">
+        <Show when={ownerId()} fallback="Not available">
+          {(owner) => (
+            <OwnerLabel
+              ownerId={owner()}
+              suppressClick
+              showTooltip={false}
+              iconSize="md"
+            />
+          )}
+        </Show>
+      </div>
+      <dl class="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-[2em] gap-y-1.5 border-t border-edge-muted pt-2.5">
+        <dt class="text-ink-muted">Created</dt>
+        <dd class="text-left tabular-nums">{timestamp(createdAt())}</dd>
+        <dt class="text-ink-muted">Updated</dt>
+        <dd class="text-left tabular-nums">{timestamp(updatedAt())}</dd>
+      </dl>
+    </div>
+  );
+}
+
+/** Shared document header metadata, loaded only while the title card is open. */
+export function DocumentTitleHoverCard(props: ParentProps<DocumentTitleProps>) {
+  return (
+    <HoverCard
+      triggerClass="min-w-0"
+      contentClass="w-72 p-3"
+      placement="bottom-start"
+      content={<DocumentTitleDetails {...props} />}
+    >
+      {props.children}
+    </HoverCard>
+  );
+}

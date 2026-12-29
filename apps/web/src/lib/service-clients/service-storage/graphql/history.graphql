@@ -1,0 +1,143 @@
+fragment GraphqlDocumentHistoryFields on GraphqlSoupDocument {
+	viewerPermission {
+		__typename
+		... on GraphqlAccessLevelPermission { accessLevel }
+	}
+  appearance
+	__typename
+	id
+	documentName: name
+	ownerId
+	fileType
+	createdAt
+	updatedAt
+	viewedAt
+	deletedAt
+	subType {
+		__typename
+		... on GraphqlTaskSubType {
+			isCompleted
+		}
+	}
+}
+
+fragment GraphqlChatHistoryFields on GraphqlSoupChat {
+	__typename
+	id
+	chatName: name
+	ownerId
+	isPersistent
+	createdAt
+	updatedAt
+	viewedAt
+	deletedAt
+}
+
+fragment GraphqlProjectHistoryFields on GraphqlSoupProject {
+	__typename
+	id
+	projectName: name
+	ownerId
+	createdAt
+	updatedAt
+	viewedAt
+	deletedAt
+}
+
+# Cached name reads must remain complete when permission metadata is absent.
+fragment GraphqlDocumentQuickAccessName on GraphqlSoupDocument {
+  appearance
+	__typename
+	name
+	fileType
+	ownerId
+	createdAt
+	updatedAt
+	viewedAt
+	subType {
+		__typename
+		... on GraphqlTaskSubType {
+			isCompleted
+		}
+	}
+}
+
+fragment GraphqlDocumentQuickAccessPermission on GraphqlSoupDocument {
+	__typename
+	viewerPermission {
+		__typename
+		... on GraphqlAccessLevelPermission { accessLevel }
+	}
+}
+
+# Optional metadata for task dependency pickers, separate from complete name rows.
+fragment GraphqlDocumentQuickAccessProperties on GraphqlSoupDocument {
+	__typename
+	properties {
+		id
+		propertyDefinitionId
+		displayName
+		dataType
+		isMultiSelect
+		specificEntityType
+		isSystem
+		isMetadata
+		value {
+			__typename
+			... on GraphqlSelectOptionPropertyValue {
+				optionIds
+				selectedOptions {
+					__typename
+					id
+					group
+					sourceOptionId
+					displayOrder
+					color
+				}
+			}
+		}
+	}
+}
+
+fragment GraphqlChatQuickAccessName on GraphqlSoupChat {
+	__typename
+	name
+	ownerId
+	createdAt
+	updatedAt
+	viewedAt
+}
+
+fragment GraphqlProjectQuickAccessName on GraphqlSoupProject {
+	__typename
+	name
+	ownerId
+	createdAt
+	updatedAt
+	viewedAt
+}
+
+# Read apart from GraphqlChannelQuickAccessFields: a record synced before the
+# server sent this field lacks it, and a read selecting it would drop the row.
+fragment GraphqlChannelOutsideMembers on GraphqlSoupChannel {
+	__typename
+	outsideMembers {
+		name
+		email
+		domain
+	}
+}
+
+fragment GraphqlChannelQuickAccessFields on GraphqlSoupChannel {
+	__typename
+	name
+	channelType
+	ownerId
+	createdAt
+	updatedAt
+	viewedAt
+	interactedAt
+	participants {
+		userId
+	}
+}

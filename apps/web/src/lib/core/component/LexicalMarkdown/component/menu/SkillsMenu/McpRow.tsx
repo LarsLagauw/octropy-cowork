@@ -1,0 +1,45 @@
+import { ConnectorIcon } from '@core/connectors/ConnectorIcon';
+import type { SlashMenuMcp } from '@queries/slash-menu-mcps';
+import { cn, TruncatedText } from '@ui';
+import { createEffect } from 'solid-js';
+
+export function McpRow(props: {
+  item: SlashMenuMcp;
+  selected: boolean;
+  onSelect: () => void;
+  onHover: () => void;
+}) {
+  let ref: HTMLDivElement | undefined;
+  createEffect(() => {
+    if (props.selected) ref?.scrollIntoView({ block: 'nearest' });
+  });
+  return (
+    <div
+      ref={ref}
+      class={cn(
+        'group flex items-center touch:min-h-[44px] p-1.5 mx-1.5 rounded-md',
+        {
+          'bg-ink/5': props.selected,
+        }
+      )}
+      onPointerDown={(event) => event.preventDefault()}
+      onMouseDown={(event) => event.preventDefault()}
+      onMouseMove={props.onHover}
+      onClick={(event) => {
+        event.stopPropagation();
+        props.onSelect();
+      }}
+    >
+      <div class="mr-2 flex items-center">
+        <ConnectorIcon
+          appSlug={props.item.appSlug ?? ''}
+          class="size-4 shrink-0 text-ink-muted"
+        />
+      </div>
+      <TruncatedText
+        class="min-w-0 max-w-full text-ink text-xs sm:text-sm font-medium"
+        text={props.item.name}
+      />
+    </div>
+  );
+}

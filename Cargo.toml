@@ -1,0 +1,156 @@
+# The Rust crates the web app compiles to wasm. The desktop app is its own workspace in desktop/.
+[workspace]
+resolver = "2"
+members = [
+  "crates/databases/database_sql/database_sql_engine",
+  "crates/databases/database_sql/database_sql_wasm",
+  "crates/engines/docx/docx_engine",
+  "crates/engines/docx/docx_engine_wasm",
+  "crates/engines/fig/fig_engine",
+  "crates/engines/fig/fig_engine_wasm",
+  "crates/engines/font_db",
+  "crates/engines/illustrator/ai_engine_wasm",
+  "crates/engines/illustrator/illustrator_engine",
+  "crates/engines/pptx/pptx_engine",
+  "crates/engines/pptx/pptx_engine_wasm",
+  "crates/engines/psd/psd_engine",
+  "crates/engines/psd/psd_engine_wasm",
+  "crates/office/opc_core",
+  "crates/passwords/import/password_import",
+  "crates/passwords/import/password_import_wasm",
+  "crates/search/item_filters",
+  "crates/types/ids/bot_id",
+  "crates/types/ids/database_id",
+  "crates/types/ids/id_newtype",
+  "crates/types/ids/cowork_user_id",
+  "crates/types/ids/cowork_uuid",
+  "crates/types/models/databases_types",
+  "crates/types/models/document_sub_type",
+  "crates/types/models/model_file_type",
+  "crates/types/models/model_owner",
+  "crates/types/models/notification_state",
+  "crates/types/primitives/cowlike",
+  "crates/types/primitives/filter_ast",
+  "crates/types/primitives/maybe_send",
+  "crates/types/primitives/natural_time",
+  "crates/types/primitives/non_empty",
+]
+
+[workspace.dependencies]
+quick-xml = "0.41"
+anyhow = "1.0.100"
+async-graphql = { version = "7.2.1", features = ["chrono", "dataloader"] }
+base64 = "0.22.1"
+brotli-decompressor = { version = "5.0.3", default-features = false, features = ["std"] }
+chrono = { version = "0.4.39", features = ["serde"] }
+clap = { version = "4.5.20", features = ["derive"] }
+console_error_panic_hook = "0.1.7"
+crc32fast = "1.5"
+csv = "1"
+csv-core = "0.1.13"
+either = "1"
+fractional_index = { version = "2.0.2", default-features = false }
+gif = { version = "0.14", default-features = false, features = ["std"] }
+hex = "0.4.3"
+image-webp = "0.2"
+insta = { version = "1.48.0", features = ["json"] }
+logos = "0.16"
+loro = "=1.19.1"
+miniz_oxide = { version = "0.8", features = ["with-alloc"] }
+nutype = { version = "0.8.0", features = ["serde", "derive_unchecked"] }
+nom = "8"
+png = "0.18"
+pollster = "0.4"
+proptest = { version = "1.11", default-features = false, features = ["std"] }
+recursion = "0.5.4"
+reqwest = { version = "0.13", default-features = false, features = [
+  "form",
+  "hickory-dns",
+  "json",
+  "rustls",
+] }
+skrifa = { version = "0.48", default-features = false, features = ["std"] }
+harfrust = { version = "0.14", default-features = false, features = ["std"] }
+unicode-script = "0.5.8"
+rootcause = { version = "0.12", features = ["compat-anyhow1"] }
+schemars = { version = "1.0.4", features = ["chrono04", "uuid1"] }
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+serde = { version = "1.0.214", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+serde_json = { version = "1.0.132" }
+specta = { version = "=2.0.0-rc.25", features = ["derive"] }
+specta-serde = "=0.0.12"
+specta-typescript = "=0.0.12"
+sha2 = "0.10.8"
+sqlx = { version = "0.8.6", features = [
+  "chrono",
+  "postgres",
+  "runtime-tokio-rustls",
+  "uuid",
+] }
+strsim = "0.11"
+strum = { version = "0.27.1", features = ["derive"] }
+thiserror = "2.0.0"
+tiny-skia = { version = "0.11.4", default-features = false, features = ["simd", "std"] }
+tokio = { version = "1.43.0", features = ["macros", "rt-multi-thread"] }
+tracing = "0.1.44"
+utoipa = { version = "5.4.0", features = [
+  "axum_extras",
+  "chrono",
+  "repr",
+  "uuid",
+] }
+uuid = { version = "1.15.1", features = ["fast-rng", "serde", "v4", "v5", "v7"] }
+zeroize = "1.8.2"
+zune-core = "0.5"
+zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
+wasm-bindgen = "0.2.123"
+doppleganger = "0.5"
+js-sys = "0.3"
+url = "2.5.0"
+zip-inflate = { package = "zip", version = "9.0.5", default-features = false, features = [
+  "deflate-flate2-zlib-rs",
+] }
+bot_id = { path = "crates/types/ids/bot_id" }
+cowlike = { path = "crates/types/primitives/cowlike" }
+database_id = { path = "crates/types/ids/database_id" }
+database_sql_engine = { path = "crates/databases/database_sql/database_sql_engine" }
+databases_types = { path = "crates/types/models/databases_types" }
+document_sub_type = { path = "crates/types/models/document_sub_type", default-features = false }
+docx_engine = { package = "docx_native_engine", path = "crates/engines/docx/docx_engine" }
+fig_engine = { package = "fig_native_engine", path = "crates/engines/fig/fig_engine", default-features = false }
+filter_ast = { path = "crates/types/primitives/filter_ast" }
+font_db = { path = "crates/engines/font_db" }
+id_newtype = { path = "crates/types/ids/id_newtype" }
+illustrator_engine = { path = "crates/engines/illustrator/illustrator_engine" }
+item_filters = { path = "crates/search/item_filters", default-features = false }
+cowork_user_id = { path = "crates/types/ids/cowork_user_id" }
+cowork_uuid = { path = "crates/types/ids/cowork_uuid" }
+maybe_send = { path = "crates/types/primitives/maybe_send" }
+model_file_type = { path = "crates/types/models/model_file_type" }
+model_owner = { path = "crates/types/models/model_owner" }
+non_empty = { path = "crates/types/primitives/non_empty" }
+notification_state = { path = "crates/types/models/notification_state" }
+opc_core = { path = "crates/office/opc_core" }
+password_import = { path = "crates/passwords/import/password_import" }
+pptx_engine = { package = "pptx_native_engine", path = "crates/engines/pptx/pptx_engine", default-features = false }
+psd_engine = { package = "psd_native_engine", path = "crates/engines/psd/psd_engine" }
+
+[patch.crates-io]
+sqlx-postgres = { path = "vendor/sqlx-postgres" }
+sqlx-core = { path = "vendor/sqlx-core" }
+
+[profile.fig-engine-wasm]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+
+[profile.psd-engine-wasm]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+
+[profile.ai-engine-wasm]
+inherits = "release"
+lto = "fat"
+codegen-units = 1

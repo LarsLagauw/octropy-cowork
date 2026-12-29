@@ -1,0 +1,4 @@
+# The wasm engines of the web app (desktop/build-web.sh). The app itself is pinned in desktop/.
+[toolchain]
+channel = "1.94.0"
+targets = ["wasm32-unknown-unknown"]

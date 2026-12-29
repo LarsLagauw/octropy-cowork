@@ -1,0 +1,55 @@
+export default {
+  receiptsTitle: 'Read receipts',
+  receiptsLoadMore: 'Load more',
+  receiptsLoading: 'Loading receipt history…',
+  receiptsFailed: 'Couldn’t load receipt history',
+  receiptsRetry: 'Try again',
+  receiptsImageLoads: {
+    one: '{{count}} open',
+    other: '{{count}} opens',
+  },
+  receiptsNoActivity: 'No opens',
+  receiptsNoOpensYet: 'No opens yet',
+  receiptsOpenedAt: 'Opened {{time}}',
+  receiptsOpenRange: '{{count}} opens · first {{first}} · last {{last}}',
+  receiptsApproximate:
+    "Opens can be automatic image loads, so they don't prove the email was read.",
+  receiptsHistorical: {
+    one: '{{count}} earlier image load has no detailed history.',
+    other: '{{count}} earlier image loads have no detailed history.',
+  },
+  receiptsUnknownReader: 'Unknown reader',
+  receiptsCoworkReader: 'Cowork reader',
+  receiptsShared: 'Visible to people this thread is shared with.',
+  receiptsProxy: 'Unknown reader',
+  receiptsComputer: 'Computer',
+  receiptsPhone: 'Phone',
+  receiptsUnknownDevice: 'Unknown device',
+  receiptsEmpty: 'No detailed history yet',
+
+  // Reply actions on a message and below the thread.
+  reply: 'Reply',
+  replyPlaceholder: 'Reply...',
+  replyAll: 'Reply all',
+  forward: 'Forward',
+  previousEmail: 'Previous email',
+  nextEmail: 'Next email',
+  markDone: 'Mark done',
+  markNotDone: 'Mark as not done',
+  // Draft reply: Cowork writes a reply to the latest message as a saved draft.
+  draftReply: 'Draft reply',
+  draftInstruction: 'Tell Cowork what to say, or press Enter to let it decide',
+  rewriteInstruction: 'How should Cowork change it?',
+  cancelDraftInstruction: 'Cancel',
+  writingReply: 'Writing a reply…',
+  draftReplyFailed: 'Failed to draft a reply',
+  draftReplyRetry: 'Try again',
+  draftReplyExists: 'This thread already has a draft',
+  // The trash on a saved reply's card in a thread on touch.
+  deleteDraft: 'Delete draft',
+  deleteDraftFailed: 'Failed to delete draft',
+  deleteDraftScheduled: 'Cancel the schedule before deleting this draft.',
+  // The subject above an open thread, cut to three lines.
+  showFullSubject: 'Show full subject',
+  showLess: 'Show less',
+};

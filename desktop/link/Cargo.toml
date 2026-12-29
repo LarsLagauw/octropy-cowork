@@ -1,0 +1,15 @@
+[package]
+name = "cowork-link"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bytes.workspace = true
+cowork-core.workspace = true
+cowork-link-proto.workspace = true
+futures-util.workspace = true
+tokio.workspace = true
+tracing.workspace = true

@@ -1,0 +1,624 @@
+import { IS_MAC } from '@core/constant/isMac';
+import { isTouchDevice } from '@core/mobile/isTouchDevice';
+import { $createListNode, $isListItemNode, $isListNode } from '@lexical/list';
+import { mergeRegister } from '@lexical/utils';
+import {
+  $getNearestNodeFromDOMNode,
+  $getNodeByKey,
+  $getRoot,
+  COMMAND_PRIORITY_HIGH,
+  KEY_DOWN_COMMAND,
+  type LexicalEditor,
+  type NodeKey,
+  SELECTION_CHANGE_COMMAND,
+} from 'lexical';
+import { createStore, type SetStoreFunction } from 'solid-js/store';
+
+import {
+  $collectNestedGroup,
+  $getBlockMenuKeys,
+  $isListNestingWrapper,
+} from './blockMenuActions';
+
+export { $collectNestedGroup } from './blockMenuActions';
+
+export const DRAG_DATA_FORMAT = 'application/x-lexical-drag-block';
+
+export type DraggableBlockState = {
+  hoveredElement: HTMLElement | null;
+  menuKeys: NodeKey[] | null;
+  menuAnchorKey: NodeKey | null;
+  isDragging: boolean;
+  targetElement: HTMLElement | null;
+  targetPosition: 'before' | 'after' | null;
+};
+
+export const createDraggableBlockStore = () => {
+  return createStore<DraggableBlockState>({
+    hoveredElement: null,
+    menuKeys: null,
+    menuAnchorKey: null,
+    isDragging: false,
+    targetElement: null,
+    targetPosition: null,
+  });
+};
+
+function getTopLevelNodeKeys(editor: LexicalEditor): string[] {
+  return editor.read(() => $getRoot().getChildrenKeys());
+}
+
+function getScrollParent(element: HTMLElement): HTMLElement | null {
+  let parent = element.parentElement;
+  while (parent) {
+    const { overflowY } = window.getComputedStyle(parent);
+    if (overflowY === 'auto' || overflowY === 'scroll') {
+      return parent;
+    }
+    parent = parent.parentElement;
+  }
+  return null;
+}
+
+function getCollapsedMargins(elem: HTMLElement): {
+  marginTop: number;
+  marginBottom: number;
+} {
+  const getMargin = (
+    element: Element | null,
+    margin: 'marginTop' | 'marginBottom'
+  ): number =>
+    element ? parseFloat(window.getComputedStyle(element)[margin]) : 0;
+
+  const { marginTop, marginBottom } = window.getComputedStyle(elem);
+  const prevSiblingMarginBottom = getMargin(
+    elem.previousElementSibling,
+    'marginBottom'
+  );
+  const nextSiblingMarginTop = getMargin(elem.nextElementSibling, 'marginTop');
+
+  return {
+    marginTop: Math.max(parseFloat(marginTop), prevSiblingMarginBottom),
+    marginBottom: Math.max(parseFloat(marginBottom), nextSiblingMarginTop),
+  };
+}
+
+/**
+ * Find the row under clientY, or the closest row when the pointer is in a gap.
+ */
+function $getListItemElement(
+  editor: LexicalEditor,
+  listElem: HTMLElement,
+  clientY: number
+): HTMLElement | null {
+  const listNode = $getNearestNodeFromDOMNode(listElem);
+  if (!listNode || !$isListNode(listNode)) return null;
+
+  let closest: HTMLElement | null = null;
+  let closestDist = Infinity;
+  let precedingItem: HTMLElement | null = null;
+
+  for (const child of listNode.getChildren()) {
+    if (!$isListItemNode(child)) continue;
+    const li = editor.getElementByKey(child.getKey());
+    if (!li) continue;
+
+    if (!$isListNestingWrapper(child)) precedingItem = li;
+    if (!precedingItem) continue;
+
+    const { top, bottom } = li.getBoundingClientRect();
+    const dist = Math.max(top - clientY, clientY - bottom, 0);
+    if (dist < closestDist) {
+      closestDist = dist;
+      closest = precedingItem;
+    }
+  }
+
+  return closest;
+}
+
+/**
+ * Find the draggable element at the given clientY coordinate.
+ *
+ * For most blocks this is the top-level element.  For lists we drill into the
+ * `<li>` items so individual list items can be reordered.
+ *
+ * When useEdgeAsDefault is true, positions above the first block or
+ * below the last block snap to those blocks respectively.
+ */
+function getBlockElement(
+  editor: LexicalEditor,
+  event: { clientY: number },
+  useEdgeAsDefault = false
+): HTMLElement | null {
+  const topLevelNodeKeys = getTopLevelNodeKeys(editor);
+  if (topLevelNodeKeys.length === 0) return null;
+
+  let blockElem: HTMLElement | null = null;
+
+  editor.read(() => {
+    if (useEdgeAsDefault) {
+      const firstElem = editor.getElementByKey(topLevelNodeKeys[0]);
+      const lastElem = editor.getElementByKey(
+        topLevelNodeKeys[topLevelNodeKeys.length - 1]
+      );
+      if (firstElem && event.clientY < firstElem.getBoundingClientRect().top) {
+        blockElem = firstElem;
+        return;
+      }
+      if (lastElem && event.clientY > lastElem.getBoundingClientRect().bottom) {
+        blockElem = lastElem;
+        return;
+      }
+    }
+
+    for (const key of topLevelNodeKeys) {
+      const elem = editor.getElementByKey(key);
+      if (!elem) continue;
+
+      const rect = elem.getBoundingClientRect();
+      const { marginTop, marginBottom } = getCollapsedMargins(elem);
+
+      if (
+        event.clientY >= rect.top - marginTop &&
+        event.clientY <= rect.bottom + marginBottom
+      ) {
+        // If this is a list, drill into its items.
+        const node = $getNodeByKey(key);
+        if (node && $isListNode(node)) {
+          const li = $getListItemElement(editor, elem, event.clientY);
+          if (li) {
+            blockElem = li;
+            return;
+          }
+        }
+        blockElem = elem;
+        return;
+      }
+    }
+  });
+
+  return blockElem;
+}
+
+type DraggableBlockPluginProps = {
+  setState: SetStoreFunction<DraggableBlockState>;
+  /**
+   * Element to listen for mouse / drag events on.
+   * Falls back to the Lexical root element when omitted.
+   */
+  anchorElem?: HTMLElement;
+};
+
+function registerDraggableBlock(
+  editor: LexicalEditor,
+  props: DraggableBlockPluginProps
+) {
+  const { setState } = props;
+  let isDraggingBlock = false;
+  // The node being dragged, when the drag started in this editor. A block
+  // dragged in from another editor (an image dropped into a second document)
+  // is left to the editor's other drop handlers, which copy it.
+  let draggedKey: NodeKey | null = null;
+  let isKeyboardMode = false;
+  let rafId: number | null = null;
+  let latestMouseEvent: MouseEvent | null = null;
+
+  // Attached to `document` so movement in the left margin (where the drag
+  // handle sits) is still tracked.  We use the editor root rect to scope
+  // the horizontal range: from 60 px left of the content to its right edge.
+  const HORIZONTAL_BUFFER = 60;
+
+  function processMouseMove(event: MouseEvent) {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) {
+      clearHover();
+      return;
+    }
+    // Ignore mouse-moves while a button is held (text selection, etc.)
+    if (event.buttons > 0) return;
+
+    // Keep the current hover while the cursor sits on the drag handle itself.
+    if (target.closest('.draggable-block-menu')) return;
+
+    // Only react when the cursor is near the editor.
+    const root = editor.getRootElement();
+    const rootRect = root?.getBoundingClientRect();
+    if (!root || !rootRect) return;
+
+    // An editor in an inert subtree (a parked desktop tab's layer) still
+    // reports its layout rect, which overlaps whatever is visible there.
+    if (root.closest('[inert]')) {
+      clearHover();
+      return;
+    }
+
+    const inXRange =
+      event.clientX >= rootRect.left - HORIZONTAL_BUFFER &&
+      event.clientX <= rootRect.right;
+    if (!inXRange) {
+      clearHover();
+      return;
+    }
+
+    const inYRange =
+      event.clientY >= rootRect.top && event.clientY <= rootRect.bottom;
+    if (!inYRange) {
+      clearHover();
+      return;
+    }
+
+    // Also check against the scroll parent's visible area
+    const scrollParent = getScrollParent(root);
+    const scrollRect = scrollParent?.getBoundingClientRect();
+    if (scrollRect) {
+      if (event.clientY < scrollRect.top || event.clientY > scrollRect.bottom) {
+        clearHover();
+        return;
+      }
+    }
+
+    const blockElem = getBlockElement(editor, event);
+
+    // Don't show handle if element is clipped by scroll parent
+    if (blockElem && scrollRect) {
+      const blockRect = blockElem.getBoundingClientRect();
+      if (blockRect.top < scrollRect.top) {
+        clearHover();
+        return;
+      }
+    }
+
+    setState({ hoveredElement: blockElem });
+  }
+
+  function onMouseMove(event: MouseEvent) {
+    if (isKeyboardMode) {
+      isKeyboardMode = false;
+    }
+
+    latestMouseEvent = event;
+
+    if (rafId !== null) return;
+
+    rafId = requestAnimationFrame(() => {
+      rafId = null;
+      if (latestMouseEvent) {
+        processMouseMove(latestMouseEvent);
+        latestMouseEvent = null;
+      }
+    });
+  }
+
+  function clearHover() {
+    if (isDraggingBlock) return;
+    setState({ hoveredElement: null });
+  }
+
+  // Keyboard handlers (hide on typing)
+  function handleKeyboardInput() {
+    if (!isKeyboardMode) {
+      isKeyboardMode = true;
+      setState({ hoveredElement: null });
+    }
+    return false;
+  }
+
+  // Listens on `document`: the drag handle is portaled outside the editor.
+  function handleDragStart(event: DragEvent) {
+    const key = event.dataTransfer?.getData(DRAG_DATA_FORMAT);
+    draggedKey =
+      key && editor.read(() => $getNodeByKey(key) !== null) ? key : null;
+    // Media blocks start their drag from the block itself, not the handle,
+    // so the drop line needs the drag state set here too.
+    if (draggedKey) setState({ isDragging: true });
+  }
+
+  function handleDragOver(event: DragEvent) {
+    if (!draggedKey || !event.dataTransfer?.types.includes(DRAG_DATA_FORMAT))
+      return;
+    isDraggingBlock = true;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+
+    const targetBlockElem = getBlockElement(editor, event, true);
+    if (!targetBlockElem) {
+      setState({ targetElement: null, targetPosition: null });
+      return;
+    }
+
+    const targetRect = targetBlockElem.getBoundingClientRect();
+    const insertBefore = event.clientY < targetRect.top + targetRect.height / 2;
+
+    setState({
+      targetElement: targetBlockElem,
+      targetPosition: insertBefore ? 'before' : 'after',
+    });
+  }
+
+  function handleDrop(event: DragEvent) {
+    const dragData = event.dataTransfer?.getData(DRAG_DATA_FORMAT);
+    if (!draggedKey || dragData !== draggedKey) return;
+
+    isDraggingBlock = false;
+    // Moving the node can detach the drag source, whose dragend then never
+    // reaches this editor.
+    draggedKey = null;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    if (!editor.isEditable()) {
+      resetState();
+      return;
+    }
+
+    const targetBlockElem = getBlockElement(editor, event, true);
+    if (!targetBlockElem) {
+      resetState();
+      return;
+    }
+
+    const targetRect = targetBlockElem.getBoundingClientRect();
+    const insertBefore = event.clientY < targetRect.top + targetRect.height / 2;
+
+    editor.update(() => {
+      const draggedNode = $getNodeByKey(dragData);
+      if (!draggedNode) return;
+
+      let targetNode = $getNearestNodeFromDOMNode(targetBlockElem);
+      if (!targetNode) return;
+
+      if (targetNode === draggedNode) return;
+
+      const draggedParent = draggedNode.getParent();
+      const targetParent = $isListItemNode(targetNode)
+        ? targetNode.getParent()
+        : null;
+
+      // Same-list reorder. Both nodes are ListItemNodes sharing the same
+      // ListNode parent.
+      if (
+        $isListItemNode(draggedNode) &&
+        $isListItemNode(targetNode) &&
+        draggedParent &&
+        draggedParent === targetParent
+      ) {
+        const group = $collectNestedGroup(draggedNode);
+
+        // Dropping onto a member of the dragged group is a no-op —
+        // prevents detaching nested subtrees from their logical parent.
+        const groupKeys = new Set(group.map((n) => n.getKey()));
+        if (groupKeys.has(targetNode.getKey())) return;
+
+        if (insertBefore) {
+          // Insert the whole group before the target, preserving order.
+          for (const item of group) {
+            targetNode.insertBefore(item);
+          }
+        } else {
+          // Insert the whole group after the target, preserving order.
+          // Walk backwards so each insertAfter stacks correctly.
+          let anchor = targetNode;
+          for (const item of group) {
+            anchor.insertAfter(item);
+            anchor = item;
+          }
+        }
+        return;
+      }
+
+      // List-item extracted to root level. A ListItemNode dragged outside its
+      // parent list needs to be wrapped in a fresh ListNode of the same type.
+      if (
+        $isListItemNode(draggedNode) &&
+        draggedParent &&
+        $isListNode(draggedParent)
+      ) {
+        const group = $collectNestedGroup(draggedNode);
+        const listType = draggedParent.getListType();
+        const newList = $createListNode(listType);
+        for (const item of group) {
+          newList.append(item);
+        }
+
+        // Resolve the insertion target to a top-level node when the
+        // cursor is over a list item in a *different* list.
+        let insertTarget = targetNode;
+        if (
+          $isListItemNode(targetNode) &&
+          targetParent &&
+          $isListNode(targetParent)
+        ) {
+          insertTarget = targetParent;
+        }
+
+        if (insertBefore) {
+          insertTarget.insertBefore(newList);
+        } else {
+          insertTarget.insertAfter(newList);
+        }
+
+        // Remove the source list if it's now empty.
+        if (draggedParent.getChildrenSize() === 0) {
+          draggedParent.remove();
+        }
+        return;
+      }
+
+      // Non-list block dropped onto a list item → split the list
+      if (
+        !$isListItemNode(draggedNode) &&
+        $isListItemNode(targetNode) &&
+        targetParent &&
+        $isListNode(targetParent)
+      ) {
+        const listNode = targetParent;
+        const children = listNode.getChildren();
+        const listType = listNode.getListType();
+
+        // Determine the split index.  When inserting after the target,
+        // include any nesting-wrapper siblings that belong to it.
+        const targetGroup = $collectNestedGroup(targetNode);
+        const lastInGroup = targetGroup[targetGroup.length - 1];
+        const splitIndex = insertBefore
+          ? targetNode.getIndexWithinParent()
+          : lastInGroup.getIndexWithinParent() + 1;
+
+        const beforeItems = children.slice(0, splitIndex);
+        const afterItems = children.slice(splitIndex);
+
+        // Build the "before" list (items above the split).
+        if (beforeItems.length > 0) {
+          const beforeList = $createListNode(listType);
+          for (const item of beforeItems) beforeList.append(item);
+          listNode.insertBefore(beforeList);
+        }
+
+        // Insert the dragged block at the split point.
+        listNode.insertBefore(draggedNode);
+
+        // Build the "after" list (items below the split).
+        if (afterItems.length > 0) {
+          const afterList = $createListNode(listType);
+          for (const item of afterItems) afterList.append(item);
+          listNode.insertBefore(afterList);
+        }
+
+        // Remove the now-empty original list.
+        listNode.remove();
+        return;
+      }
+
+      // Default: top-level block move
+      if (
+        $isListItemNode(targetNode) &&
+        targetParent &&
+        $isListNode(targetParent)
+      ) {
+        targetNode = targetParent;
+      }
+
+      if (targetNode === draggedNode) return;
+
+      if (insertBefore) {
+        targetNode.insertBefore(draggedNode);
+      } else {
+        targetNode.insertAfter(draggedNode);
+      }
+    });
+
+    resetState();
+  }
+
+  function handleDragEnd() {
+    draggedKey = null;
+    if (isDraggingBlock) {
+      isDraggingBlock = false;
+      resetState();
+    }
+  }
+
+  function onScroll() {
+    if (!isDraggingBlock) {
+      clearHover();
+    }
+  }
+
+  function resetState() {
+    setState({
+      isDragging: false,
+      targetElement: null,
+      targetPosition: null,
+      hoveredElement: null,
+    });
+  }
+
+  function attachDragListeners(elem: HTMLElement) {
+    elem.addEventListener('dragover', handleDragOver, true);
+    elem.addEventListener('drop', handleDrop, true);
+    elem.addEventListener('dragend', handleDragEnd, true);
+  }
+
+  function detachDragListeners(elem: HTMLElement) {
+    elem.removeEventListener('dragover', handleDragOver, true);
+    elem.removeEventListener('drop', handleDrop, true);
+    elem.removeEventListener('dragend', handleDragEnd, true);
+  }
+
+  document.addEventListener('mousemove', onMouseMove);
+  document.addEventListener('dragstart', handleDragStart);
+  window.addEventListener('scroll', onScroll, true);
+
+  // Hide drag handle when any key is pressed
+  const unregisterKeyDown = editor.registerCommand(
+    KEY_DOWN_COMMAND,
+    (event) => {
+      if (
+        editor.isEditable() &&
+        event.key === '/' &&
+        (IS_MAC
+          ? event.metaKey && !event.ctrlKey
+          : event.ctrlKey && !event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        !event.isComposing
+      ) {
+        const menuKeys = $getBlockMenuKeys(editor);
+        if (menuKeys.length) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) {
+            setState({ menuKeys, menuAnchorKey: menuKeys[0] });
+          }
+          return true;
+        }
+      }
+      return handleKeyboardInput();
+    },
+    COMMAND_PRIORITY_HIGH
+  );
+
+  const unregisterSelectionChange = editor.registerCommand(
+    SELECTION_CHANGE_COMMAND,
+    () => {
+      if (isTouchDevice()) {
+        const [key] = $getBlockMenuKeys(editor);
+        setState({ hoveredElement: key ? editor.getElementByKey(key) : null });
+      }
+      return false;
+    },
+    COMMAND_PRIORITY_HIGH
+  );
+
+  function cleanup() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    document.removeEventListener('mousemove', onMouseMove);
+    document.removeEventListener('dragstart', handleDragStart);
+    window.removeEventListener('scroll', onScroll, true);
+    unregisterKeyDown();
+    unregisterSelectionChange();
+  }
+
+  if (props.anchorElem) {
+    attachDragListeners(props.anchorElem);
+    return mergeRegister(() => detachDragListeners(props.anchorElem!), cleanup);
+  }
+
+  // Fallback: attach drag listeners to the editor root element.
+  return mergeRegister(
+    editor.registerRootListener((root, prevRoot) => {
+      if (root) attachDragListeners(root);
+      if (prevRoot) detachDragListeners(prevRoot);
+    }),
+    cleanup
+  );
+}
+
+export const draggableBlockPlugin = (props: DraggableBlockPluginProps) => {
+  return (editor: LexicalEditor) => registerDraggableBlock(editor, props);
+};

@@ -1,0 +1,21 @@
+@layer base {
+  /* Keep source SVGs portable. Match their default root weights so explicit
+     component stroke overrides and inner details retain their own weights. */
+  [data-theme-light='true'] {
+    --cowork-icon-regular-weight: 1.7;
+    --cowork-icon-bold-weight: 2;
+  }
+
+  [data-theme-light='false'] {
+    --cowork-icon-regular-weight: 2;
+    --cowork-icon-bold-weight: 2.3;
+  }
+
+  svg[data-cowork-icon][stroke-width='2'] {
+    stroke-width: var(--cowork-icon-regular-weight, 2);
+  }
+
+  svg[data-cowork-icon][stroke-width='2.3'] {
+    stroke-width: var(--cowork-icon-bold-weight, 2.3);
+  }
+}

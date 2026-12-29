@@ -1,0 +1,68 @@
+import { TagEditorDialog } from '@app/features/property/tags/TagEditorDialog';
+import { t } from '@app/lib/i18n';
+import { useSplitLayout } from '@components/app/split-layout/layout';
+import { PropertyEntitySelector } from '@property/editors/selectors/PropertyEntitySelector';
+import { useCurrentTeamQuery } from '@queries/team/teams';
+import { EntityType } from '@service-properties/generated/schemas/entityType';
+import { Dialog } from '@ui';
+import { createSignal } from 'solid-js';
+import { TasksCreateMenu } from './components/TasksCreateMenu';
+import { openSubtaskComposer } from './subtask-composer';
+
+/** Task and project composers plus the shared tag editor, owned by this view. */
+export function TasksCreateAction(props: {
+  presentation: 'sidebar' | 'toolbar';
+}) {
+  const layout = useSplitLayout();
+  const team = useCurrentTeamQuery();
+  const [creatingTag, setCreatingTag] = createSignal(false);
+
+  const [parentPickerOpen, setParentPickerOpen] = createSignal(false);
+  const createSubtask = (parentId: string) => {
+    setParentPickerOpen(false);
+    openSubtaskComposer(layout, parentId);
+  };
+  return (
+    <>
+      <TasksCreateMenu
+        presentation={props.presentation}
+        onCreateTask={() =>
+          layout.popoverSplit({ type: 'component', id: 'task-compose' })
+        }
+        onCreateProject={() =>
+          layout.popoverSplit({ type: 'component', id: 'project-compose' })
+        }
+        onCreateSubtask={() => setParentPickerOpen(true)}
+        onCreateTag={() => setCreatingTag(true)}
+      />
+      <Dialog
+        open={parentPickerOpen()}
+        onOpenChange={setParentPickerOpen}
+        class="w-96 max-w-[calc(100vw-2rem)] p-4"
+      >
+        <Dialog.Title class="mb-3 text-base font-semibold">
+          {t('tasksView.chooseParentTask')}
+        </Dialog.Title>
+        <PropertyEntitySelector
+          config={{
+            isMultiSelect: false,
+            specificEntityType: EntityType.TASK,
+            placeholder: t('tasksView.searchTasks'),
+          }}
+          onClose={() => setParentPickerOpen(false)}
+          selectedOptions={() => new Set<string>()}
+          setSelectedOptions={(ids) => {
+            const id = ids.values().next().value;
+            if (id) createSubtask(id);
+          }}
+        />
+      </Dialog>
+      <TagEditorDialog
+        open={creatingTag()}
+        mode={{ type: 'create', initialScope: 'user' }}
+        teamAvailable={team.isSuccess && Boolean(team.data?.team)}
+        onClose={() => setCreatingTag(false)}
+      />
+    </>
+  );
+}

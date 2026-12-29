@@ -1,0 +1,231 @@
+import { AgentChangesProvider } from '@app/features/changes/agent-session-changes';
+import { ChangesHandoff, ReviewNotesDock } from '@app/features/changes/changes';
+import { useBlockEntityCommands } from '@app/features/next-soup/actions';
+import { ConnectorsOutageBanner } from '@app/features/settings/connections/outage-banner';
+import {
+  usePaneContext,
+  useSplitRouter,
+} from '@app/lib/split-router/solid/context';
+import { useGlobalNotificationSource } from '@components/app/GlobalAppState';
+import { FloatRegion } from '@components/app/mobile/float-regions/FloatRegion';
+import { SplitPanelContext } from '@components/app/split-layout/context';
+import { useCanAutofocusSplitContent } from '@components/app/split-layout/layoutUtils';
+import { useNavigatedFromJK } from '@components/app/useNavigatedFromJK';
+import { useBlockId } from '@core/block';
+import { StaticMarkdownContext } from '@core/component/LexicalMarkdown/component/core/StaticMarkdown';
+import { isTouchDevice } from '@core/mobile/isTouchDevice';
+import { nativeNetworkStatus } from '@core/mobile/native-network-status';
+import { createMethodRegistration } from '@core/orchestrator';
+import { blockHandleSignal } from '@core/signal/load';
+import { fireAndForget } from '@core/util/fireAndForget';
+import type { NotificationSource } from '@notifications/notification-source';
+import type { AgentSessionResponse } from '@service-agent-harness/generated/schemas';
+import { isSessionArchived } from '@service-agent-harness/session-archive';
+import { useSearchParams } from '@solidjs/router';
+import {
+  type Accessor,
+  createEffect,
+  createSignal,
+  on,
+  Show,
+  useContext,
+} from 'solid-js';
+import { AgentSessionProvider } from '../agent-session-provider';
+import { useAgentSession } from '../context/AgentSessionContext';
+import { parseAgentMessageTarget } from '../core/search-location';
+import { leaveDeletedAgentSession } from '../leave-deleted-agent-session';
+import { createAgentRouteTarget } from '../primitives/create-agent-route-target';
+import { AgentSessionHeader } from '../views/agent-session-header';
+import { MobileAgentSessionHeader } from '../views/mobile/redesigned-session-header/redesigned-session-header';
+import { AgentBlockLayout } from './AgentBlockLayout';
+import { AgentComposer } from './AgentComposer';
+import { AgentConnections } from './AgentConnections';
+import { AgentPreviewBanner } from './AgentPreviewBanner';
+import { AgentSessionReadMarker } from './AgentSessionReadMarker';
+import { ArchivedSessionFooter } from './ArchivedSessionFooter';
+import { useAgentSessionHeader } from './agent-session-header';
+import { SessionLoadFailure } from './SessionLoadFailure';
+import { StaleRuntimeCredentialNotice } from './StaleRuntimeCredentialNotice';
+import { AgentSidePanelSections } from './sidepanel/AgentSidePanelSections';
+import { Transcript } from './Transcript';
+
+/** The session's header state, then the one device switch. */
+function AgentBlockHeader(props: {
+  session: Accessor<AgentSessionResponse | undefined>;
+  title: Accessor<string | undefined>;
+}) {
+  const header = useAgentSessionHeader(props);
+  const router = useSplitRouter();
+  const { pane } = usePaneContext();
+  const onDeleted = (id: string) => {
+    fireAndForget(
+      leaveDeletedAgentSession(router, id, pane()),
+      'agent-session'
+    );
+  };
+  useBlockEntityCommands({
+    resolveEntity: header.entity,
+    onDeleted: (entities) => {
+      for (const entity of entities) {
+        if (entity.type === 'agent_session') onDeleted(entity.id);
+      }
+    },
+  });
+
+  return (
+    <Show
+      when={isTouchDevice()}
+      fallback={
+        <AgentSessionHeader
+          session={props.session()}
+          header={header}
+          onDelete={onDeleted}
+        />
+      }
+    >
+      <MobileAgentSessionHeader
+        session={props.session()}
+        header={header}
+        onDelete={onDeleted}
+      />
+    </Show>
+  );
+}
+
+function AgentBlockContent(props: {
+  active: boolean;
+  notificationSource: NotificationSource;
+}) {
+  const [params] = useSearchParams();
+  const routeTarget = createAgentRouteTarget();
+  const [searchTarget, setSearchTarget] = createSignal(
+    routeTarget() ?? parseAgentMessageTarget(params)
+  );
+  let routeOwnsTarget = Boolean(routeTarget());
+  createEffect(
+    on(
+      routeTarget,
+      (target) => {
+        if (target || routeOwnsTarget) {
+          routeOwnsTarget = Boolean(target);
+          setSearchTarget(target);
+        }
+      },
+      { defer: true }
+    )
+  );
+  createMethodRegistration(blockHandleSignal.get, {
+    goToLocationFromParams: (params: Record<string, unknown>) => {
+      const target = parseAgentMessageTarget(params);
+      if (target) {
+        routeOwnsTarget = false;
+        setSearchTarget(target);
+      }
+    },
+  });
+  const { session, sessionId, metadata, loadFailed, pending } =
+    useAgentSession();
+  const canAutofocusSplitContent = useCanAutofocusSplitContent();
+  const { navigatedFromJK } = useNavigatedFromJK();
+
+  // Nothing loaded and no way forward: the load failed outright, or the
+  // device is offline and the pending load cannot complete until
+  // connectivity returns (that one resumes by itself, so no Retry). Gating
+  // the whole block — like the other entity blocks — keeps the composer and
+  // header from rendering against a session that never loaded.
+  const loadUnavailable = () =>
+    loadFailed() ||
+    (nativeNetworkStatus() === 'offline' && !session() && !pending());
+
+  return (
+    <Show when={!loadUnavailable()} fallback={<SessionLoadFailure />}>
+      {/* One shared static-markdown editor for every text part, rather than
+          one per part — the same scoping the channel does around its message
+          tree. */}
+      <StaticMarkdownContext>
+        <AgentSessionReadMarker
+          sessionId={session() ? sessionId() : undefined}
+          active={props.active}
+          notificationSource={props.notificationSource}
+        />
+        <AgentBlockLayout
+          sidePanel={<AgentSidePanelSections />}
+          header={
+            <AgentBlockHeader
+              session={session}
+              title={() => metadata()?.title ?? undefined}
+            />
+          }
+          banners={
+            <>
+              <AgentPreviewBanner />
+              <ConnectorsOutageBanner dismissible class="mx-4 mt-3 shrink-0" />
+            </>
+          }
+          transcript={
+            <AgentConnections>
+              <Transcript searchTarget={searchTarget()} />
+            </AgentConnections>
+          }
+          composer={
+            <Show
+              when={!isSessionArchived(session())}
+              fallback={
+                <Show when={session()}>
+                  {(current) => <ArchivedSessionFooter session={current()} />}
+                </Show>
+              }
+            >
+              <ChangesHandoff />
+              <ReviewNotesDock />
+              <StaleRuntimeCredentialNotice
+                stale={session()?.runtimeCredentialStale ?? false}
+              />
+              <AgentComposer
+                autofocus={
+                  canAutofocusSplitContent &&
+                  !navigatedFromJK() &&
+                  !searchTarget()
+                }
+              />
+            </Show>
+          }
+        />
+      </StaticMarkdownContext>
+    </Show>
+  );
+}
+
+export default function BlockAgent() {
+  const blockId = useBlockId();
+  const split = useContext(SplitPanelContext);
+  const notificationSource = useGlobalNotificationSource();
+
+  // A block opened from the create menu mounts against a placeholder while
+  // `POST /agent-sessions` provisions its sandbox — minutes, during which the
+  // user is already typing. When the real id lands the split adopts it in
+  // place: the URL becomes the session's, this mount keeps running, and the
+  // placeholder is gone from history rather than being a back step to
+  // nowhere.
+  const adoptSessionId = (sessionId: string) => {
+    split?.handle.adoptContentId({ type: 'agent', nextId: sessionId });
+  };
+
+  return (
+    <Show when={blockId}>
+      {(id) => (
+        <>
+          <FloatRegion region="dock" priority={10} />
+          <AgentSessionProvider blockId={id()} onSessionId={adoptSessionId}>
+            <AgentChangesProvider>
+              <AgentBlockContent
+                active={split?.isPanelActive() ?? false}
+                notificationSource={notificationSource}
+              />
+            </AgentChangesProvider>
+          </AgentSessionProvider>
+        </>
+      )}
+    </Show>
+  );
+}

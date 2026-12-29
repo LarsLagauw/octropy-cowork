@@ -1,0 +1,92 @@
+export default {
+  watchTutorial: 'Watch tutorial',
+  dismiss: 'Dismiss',
+  playTutorial: 'Play {{title}}, {{length}}',
+  watchDemo: 'Watch demo',
+  closeVideo: 'Close video',
+  supportQuestion: 'Have questions about {{block}}?',
+  supportChannel: 'Talk to us in your support channel →',
+  moreVideos: 'More videos from Cowork',
+  replay: 'Replay',
+  previousVideos: 'Previous videos',
+  nextVideos: 'More videos',
+  mailTitle: 'Learn how to use Cowork Mail',
+  mailBlock: 'Cowork Mail',
+  mailSnippet:
+    'Every account in one inbox, plus channels, tasks, routines and agents',
+  mailLength: '1:42',
+  crmTitle: 'Learn how to use Cowork CRM',
+  crmBlock: 'Cowork CRM',
+  crmSnippet:
+    'A pipeline that updates itself: kanban, routines after calls, AI chat',
+  crmLength: '1:26',
+  githubTitle: 'Learn how to use Cowork with GitHub',
+  githubBlock: 'GitHub in Cowork',
+  githubSnippet:
+    'Pull request previews, coding agents that merge from channels, and PRs in splits',
+  githubLength: '1:01',
+  docsTitle: 'Learn how to use Cowork Docs',
+  docsBlock: 'Cowork Docs',
+  docsSnippet:
+    '@mention anything, open it in a split, plain markdown, live agent cursors',
+  docsLength: '1:15',
+  spreadsheetsTitle: 'Learn how to use Cowork Spreadsheets',
+  spreadsheetsBlock: 'Cowork Spreadsheets',
+  spreadsheetsSnippet:
+    'Formulas, @mentions, charts, agents and comments, linked to everything else',
+  spreadsheetsLength: '0:56',
+  databasesTitle: 'Learn how to use Cowork Databases',
+  databasesBlock: 'Cowork Databases',
+  databasesSnippet:
+    'Track and sort by any property, @mention anything, link tables, ask an agent',
+  databasesLength: '1:05',
+  canvasTitle: 'Learn how to use Cowork Canvas',
+  canvasBlock: 'Cowork Canvas',
+  canvasSnippet:
+    'Shapes and sketches, @mention anything as live pills, agents edit it too',
+  canvasLength: '0:50',
+  tasksTitle: 'Learn how to use Cowork Tasks',
+  tasksBlock: 'Cowork Tasks',
+  tasksSnippet:
+    'List, board and timeline, projects and tags, linked to email, docs and channels',
+  tasksLength: '1:57',
+  chatTitle: 'Learn how to use Cowork Chat',
+  chatBlock: 'Cowork Chat',
+  chatSnippet:
+    'Mention anything, turn messages into tasks, inline replies and a real inbox',
+  chatLength: '1:30',
+  callsTitle: 'Learn how to use Cowork Calls',
+  callsBlock: 'Cowork Calls',
+  callsSnippet:
+    'Calls with transcripts and summaries, shared with your team and its agents',
+  callsLength: '1:10',
+  schedulingTitle: 'Learn how to use Cowork Scheduling',
+  schedulingBlock: 'Cowork Scheduling',
+  schedulingSnippet:
+    'Booking links built into your calendar, created by an agent',
+  schedulingLength: '0:44',
+  calendarTitle: 'Learn how to use Cowork Calendar',
+  calendarBlock: 'Cowork Calendar',
+  calendarSnippet:
+    'Agents that schedule for you, and meetings right in your channels',
+  calendarLength: '0:54',
+  homeTitle: 'Learn how to use Cowork Home',
+  homeBlock: 'Cowork Home',
+  homeSnippet:
+    'One inbox for everything, built for speed, with everything linked together',
+  homeLength: '1:00',
+  whatsappTitle: 'Learn how to use WhatsApp in Cowork',
+  whatsappBlock: 'WhatsApp in Cowork',
+  whatsappSnippet:
+    'Link WhatsApp, bring your chats in, reply, share and mention them in channels',
+  whatsappLength: '0:43',
+  agentsTitle: 'Learn how to use Cowork Agents',
+  agentsBlock: 'Cowork Agents',
+  agentsSnippet: 'Agents in your channels, tasks for agents and unified memory',
+  agentsLength: '1:05',
+  driveTitle: 'Learn how to use Cowork Drive',
+  driveBlock: 'Cowork Drive',
+  driveSnippet:
+    'Files from channels, DMs and email in one place, linked to everything else',
+  driveLength: '1:29',
+};

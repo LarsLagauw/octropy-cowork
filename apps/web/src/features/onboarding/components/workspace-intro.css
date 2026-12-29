@@ -1,0 +1,6 @@
+.workspace-intro-icon:focus-visible .cowork-mark-left { transform: translateX(-11px) scale(1.06); }
+.workspace-intro-icon:focus-visible .cowork-mark-mid { transform: scale(1.1); }
+.workspace-intro-icon:focus-visible .cowork-mark-right { transform: translateX(11px) scale(1.06); }
+@media (prefers-reduced-motion: reduce) {
+  .workspace-intro-icon .cowork-mark-part { transform: none !important; }
+}

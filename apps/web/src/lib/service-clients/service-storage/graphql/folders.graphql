@@ -1,0 +1,22 @@
+fragment DriveFolderFields on GraphqlSoupProject {
+  __typename
+  id
+  name
+  ownerId
+  parentId
+  initiativeId
+  appearance
+  createdAt
+  updatedAt
+  viewedAt
+  deletedAt
+}
+
+query DriveFolders {
+  user {
+    id
+    folders {
+      ...DriveFolderFields
+    }
+  }
+}

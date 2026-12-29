@@ -1,0 +1,480 @@
+import type { CacheHost, CalendarRangeCacheResult } from '@graphql-cache/index';
+import { parseCacheRevision } from '@graphql-cache/protocol';
+import type { ListCalendarsResponse } from '@service-calendar/generated/schemas/listCalendarsResponse';
+import type {
+  CalendarFieldsFragment,
+  CalendarRangeInput,
+} from '@service-storage/graphql/generated/graphql';
+import { QueryClient, QueryClientProvider } from '@tanstack/solid-query';
+import { type Ok, ok } from 'neverthrow';
+import { type Accessor, batch, createSignal, For } from 'solid-js';
+import { render } from 'solid-js/web';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useVisibleCalendarsQuery } from '../calendars';
+import { mapVisibleCalendar } from '../graphql/map';
+import type { CalendarOccurrencePage } from '../graphql/range';
+import { setActiveCalendarSyncController } from '../graphql/sync-controller';
+import { graphqlOccurrencePage } from '../graphql/tests/fixtures';
+import { calendarKeys } from '../keys';
+import {
+  type CalendarOccurrencesQueryInput,
+  useCalendarOccurrencesQuery,
+} from '../occurrences';
+import {
+  caughtUpController,
+  deferred,
+  initialData,
+  makeHost,
+  nextRange,
+  range,
+  updatedData,
+  updatedOccurrence,
+} from './handoff.test-helpers';
+
+const mocks = vi.hoisted(() => ({
+  directPage: vi.fn(),
+  listCalendars: vi.fn(),
+  graphqlQuery: vi.fn(),
+  deleteCalendarEvent: vi.fn(),
+}));
+
+let cacheHost: Accessor<CacheHost | undefined>;
+let client: QueryClient;
+let dispose: (() => void) | undefined;
+
+vi.mock('@core/context/user', () => ({
+  useUserId: () => () => 'user-1',
+}));
+vi.mock('../graphql/flag', () => ({
+  useGraphqlCalendarHost: () => () => cacheHost(),
+  answeringGraphqlCalendarHost: () => undefined,
+  markCalendarCacheUnsupported: vi.fn(),
+}));
+vi.mock('../graphql/network', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../graphql/network')>()),
+  fetchUncached: async (
+    _document: unknown,
+    variables: { input: CalendarRangeInput },
+    signal?: AbortSignal
+  ) => ({
+    user: {
+      id: 'user-1',
+      calendarOccurrences: await mocks.directPage(variables.input, signal),
+    },
+  }),
+  // For the mounted sync hook: a server whose sync status reads ready.
+  fetchCached: async () => ({
+    user: {
+      calendarOccurrences: {
+        nodes: [],
+        hasNextPage: false,
+        endCursor: null,
+        syncStatus: 'READY',
+        watermark: [],
+      },
+    },
+  }),
+}));
+vi.mock('@service-email/client', () => ({
+  emailClient: {
+    listCalendars: mocks.listCalendars,
+    deleteCalendarEvent: mocks.deleteCalendarEvent,
+  },
+}));
+vi.mock('@service-storage/graphql-soup', () => ({
+  getGraphqlSoupClient: () => ({ query: mocks.graphqlQuery }),
+  subscribeGraphqlSoupReconnected: () => () => {},
+}));
+// For the mounted sync hook: no backfill and no create settlements.
+vi.mock('@core/cross-tab/tab-leader', () => ({
+  createTabLeaderSignal: () => () => false,
+}));
+vi.mock('../graphql/mutations', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../graphql/mutations')>()),
+  trackCalendarCreateSettlements: () => () => {},
+}));
+vi.mock('../../client', () => ({
+  get queryClient() {
+    return client;
+  },
+}));
+
+const calendar: CalendarFieldsFragment = {
+  __typename: 'GraphqlCalendar',
+  provider: 'GOOGLE',
+  capabilities: {
+    autoDecline: true,
+    conferenceProvider: 'GOOGLE_MEET',
+    customRecurrence: true,
+    emailReminders: true,
+    removeConference: true,
+    resetRsvp: true,
+    guestPolicy: true,
+  },
+  id: 'calendar-1',
+  linkId: 'link-1',
+  emailAddress: 'me@example.com',
+  name: 'Work',
+  color: '#ff0000',
+  customColor: null,
+  isPrimary: true,
+  isWritable: true,
+  isSubscription: false,
+  syncError: null,
+  defaultReminders: [],
+};
+
+function renderHook<T>(factory: () => T): T {
+  let hook!: T;
+  const Harness = () => {
+    hook = factory();
+    return null;
+  };
+  dispose = render(
+    () => (
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    ),
+    document.body
+  );
+  return hook;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+});
+
+afterEach(() => {
+  dispose?.();
+  dispose = undefined;
+  client.clear();
+  setActiveCalendarSyncController(undefined);
+});
+
+describe('calendar preload observer retirement', () => {
+  it.each([false, true])(
+    'cancels only requests without a remaining reader (shared=%s)',
+    async (shared) => {
+      cacheHost = () => undefined;
+      const pending = deferred<CalendarOccurrencePage>();
+      const signals: AbortSignal[] = [];
+      mocks.directPage.mockImplementation(
+        (_input: CalendarRangeInput, signal: AbortSignal) => {
+          signals.push(signal);
+          return pending.promise;
+        }
+      );
+      const [readers, setReaders] = createSignal([0, 1]);
+      function Reader(props: { id: number }) {
+        useCalendarOccurrencesQuery(
+          () => ({
+            userId: 'user-1',
+            range: shared || props.id === 0 ? range : nextRange,
+          }),
+          () => ({ pollWhileSyncing: false, refetchOnWindowFocus: false })
+        );
+        return null;
+      }
+      dispose = render(
+        () => (
+          <QueryClientProvider client={client}>
+            <For each={readers()}>{(id) => <Reader id={id} />}</For>
+          </QueryClientProvider>
+        ),
+        document.body
+      );
+      await vi.waitFor(() => expect(signals).toHaveLength(shared ? 1 : 2));
+      setReaders([1]);
+      await vi.waitFor(() => expect(signals[0].aborted).toBe(!shared));
+      expect(signals.at(-1)?.aborted).toBe(false);
+      setReaders([]);
+      await vi.waitFor(() =>
+        expect(signals.every((signal) => signal.aborted)).toBe(true)
+      );
+    }
+  );
+});
+
+describe('calendar query transport handoff', () => {
+  it.each(['direct', 'cache'] as const)(
+    'retains the same viewport while switching from %s and fetches its replacement',
+    async (from) => {
+      const cached = makeHost();
+      const [host, setHost] = createSignal<CacheHost | undefined>(
+        from === 'cache' ? cached.host : undefined
+      );
+      cacheHost = host;
+      // Without a controller, a direct answer an earlier test counted would
+      // leave this cache behind.
+      setActiveCalendarSyncController(caughtUpController(cached.host));
+      const keys = calendarKeys.occurrences('user-1', range);
+      client.setQueryData(
+        from === 'cache' ? keys._ctx.graphql.queryKey : keys.queryKey,
+        initialData
+      );
+      const rest = deferred<CalendarOccurrencePage>();
+      mocks.directPage.mockReturnValue(rest.promise);
+      const query = renderHook(() =>
+        useCalendarOccurrencesQuery(() => ({ userId: 'user-1', range }))
+      );
+      await vi.waitFor(() => expect(query.data).toEqual(initialData));
+
+      setHost(from === 'direct' ? cached.host : undefined);
+
+      await vi.waitFor(() => {
+        expect(
+          from === 'direct' ? cached.calendarRange : mocks.directPage
+        ).toHaveBeenCalledOnce();
+        expect(query.isSuccess).toBe(true);
+        expect(query.data).toEqual(initialData);
+      });
+      if (from === 'direct') cached.finish();
+      else rest.resolve(graphqlOccurrencePage([updatedOccurrence]));
+      await vi.waitFor(() => expect(query.data).toEqual(updatedData));
+    }
+  );
+
+  it.each(['date', 'user'] as const)(
+    'withholds the previous viewport when the %s changes during a transport switch',
+    async (change) => {
+      const cached = makeHost();
+      const [host, setHost] = createSignal<CacheHost>();
+      cacheHost = host;
+      const [input, setInput] = createSignal<CalendarOccurrencesQueryInput>({
+        userId: 'user-1',
+        range,
+      });
+      client.setQueryData(
+        calendarKeys.occurrences('user-1', range).queryKey,
+        initialData
+      );
+      const query = renderHook(() => useCalendarOccurrencesQuery(input));
+      await vi.waitFor(() => expect(query.data).toEqual(initialData));
+
+      batch(() => {
+        setHost(cached.host);
+        setInput({
+          userId: change === 'user' ? 'user-2' : 'user-1',
+          range: change === 'date' ? nextRange : range,
+        });
+      });
+
+      await vi.waitFor(() => {
+        expect(cached.calendarRange).toHaveBeenCalledOnce();
+        expect(query.isPending).toBe(true);
+        expect(query.data).toBeUndefined();
+      });
+    }
+  );
+
+  it.each(['direct', 'cache'] as const)(
+    'applies optimistic edits while the replacement for %s is still loading',
+    async (from) => {
+      const cached = makeHost();
+      const [host, setHost] = createSignal<CacheHost | undefined>(
+        from === 'cache' ? cached.host : undefined
+      );
+      cacheHost = host;
+      // The cache answers as it is: catching up is not what this is about.
+      setActiveCalendarSyncController(caughtUpController(cached.host));
+      const keys = calendarKeys.occurrences('user-1', range);
+      client.setQueryData(
+        from === 'cache' ? keys._ctx.graphql.queryKey : keys.queryKey,
+        initialData
+      );
+      const rest = deferred<CalendarOccurrencePage>();
+      mocks.directPage.mockReturnValue(rest.promise);
+      const query = renderHook(() =>
+        useCalendarOccurrencesQuery(() => ({ userId: 'user-1', range }))
+      );
+      await vi.waitFor(() => expect(query.data).toEqual(initialData));
+
+      setHost(from === 'direct' ? cached.host : undefined);
+      await vi.waitFor(() => {
+        expect(
+          from === 'direct' ? cached.calendarRange : mocks.directPage
+        ).toHaveBeenCalledOnce();
+        expect(query.data).toEqual(initialData);
+      });
+
+      // Calendar mutations cancel reads before patching all occurrence caches.
+      // A retained observer-only placeholder would keep showing its old value.
+      const filter = { queryKey: calendarKeys.occurrences._def };
+      await client.cancelQueries(filter);
+      const previous = client.getQueriesData<typeof initialData>(filter);
+      client.setQueriesData<typeof initialData>(filter, (data) =>
+        data ? updatedData : data
+      );
+
+      await vi.waitFor(() => expect(query.data).toEqual(updatedData));
+
+      for (const [queryKey, data] of previous) {
+        client.setQueryData(queryKey, data);
+      }
+      await vi.waitFor(() => expect(query.data).toEqual(initialData));
+
+      // Settlement invalidation must refetch despite the normal Infinity
+      // freshness policy restored by the optimistic write and rollback.
+      const refresh = client.invalidateQueries(filter);
+      await vi.waitFor(() =>
+        expect(
+          from === 'direct' ? cached.calendarRange : mocks.directPage
+        ).toHaveBeenCalledTimes(2)
+      );
+      if (from === 'direct') cached.finish();
+      else rest.resolve(graphqlOccurrencePage([updatedOccurrence]));
+      await refresh;
+      await vi.waitFor(() => expect(query.data).toEqual(updatedData));
+    }
+  );
+
+  it.each(['direct', 'cache'] as const)(
+    'retains an exact viewport cached by %s when its new reader mounts',
+    async (from) => {
+      const cached = makeHost();
+      cacheHost = () => (from === 'direct' ? cached.host : undefined);
+      const keys = calendarKeys.occurrences('user-1', range);
+      client.setQueryData(
+        from === 'cache' ? keys._ctx.graphql.queryKey : keys.queryKey,
+        initialData
+      );
+      const rest = deferred<CalendarOccurrencePage>();
+      mocks.directPage.mockReturnValue(rest.promise);
+
+      const query = renderHook(() =>
+        useCalendarOccurrencesQuery(() => ({ userId: 'user-1', range }))
+      );
+
+      await vi.waitFor(() => {
+        expect(
+          from === 'direct' ? cached.calendarRange : mocks.directPage
+        ).toHaveBeenCalledOnce();
+        expect(query.isSuccess).toBe(true);
+        expect(query.data).toEqual(initialData);
+      });
+    }
+  );
+
+  it.each(['REST', 'GraphQL'] as const)(
+    'keeps calendar names and colors while switching from %s',
+    async (from) => {
+      const cached = makeHost();
+      const [host, setHost] = createSignal<CacheHost | undefined>(
+        from === 'GraphQL' ? cached.host : undefined
+      );
+      cacheHost = host;
+      const keys = calendarKeys.visibleCalendars('user-1');
+      const calendars = [mapVisibleCalendar(calendar)];
+      client.setQueryData(
+        from === 'GraphQL' ? keys._ctx.graphql.queryKey : keys.queryKey,
+        calendars
+      );
+      const replacement = { ...calendar, name: 'Renamed', color: '#00ff00' };
+      const graphql = deferred<{
+        data: { user: { calendars: CalendarFieldsFragment[] } };
+      }>();
+      mocks.graphqlQuery.mockReturnValue({ toPromise: () => graphql.promise });
+      const rest = deferred<Ok<ListCalendarsResponse, never>>();
+      mocks.listCalendars.mockReturnValue(rest.promise);
+      const query = renderHook(useVisibleCalendarsQuery);
+      await vi.waitFor(() => expect(query.data).toEqual(calendars));
+
+      setHost(from === 'REST' ? cached.host : undefined);
+
+      await vi.waitFor(() => {
+        expect(
+          from === 'REST' ? mocks.graphqlQuery : mocks.listCalendars
+        ).toHaveBeenCalledOnce();
+        expect(query.isSuccess).toBe(true);
+        expect(query.data).toEqual(calendars);
+      });
+      if (from === 'REST') {
+        graphql.resolve({ data: { user: { calendars: [replacement] } } });
+      } else {
+        rest.resolve(ok({ calendars: [mapVisibleCalendar(replacement)] }));
+      }
+      await vi.waitFor(() =>
+        expect(query.data).toEqual([mapVisibleCalendar(replacement)])
+      );
+    }
+  );
+});
+
+describe('a viewport waiting on a starting cache', () => {
+  /** A host still starting: its first range read answers when told to. */
+  const startingHost = (title: string) => {
+    const read = deferred<CalendarRangeCacheResult>();
+    const calendarRange = vi.fn(() => read.promise);
+    const host = {
+      calendarRange,
+      onCacheChanged: () => () => {},
+      readRecordsByKeys: async () => ({
+        revision: '1',
+        records: [
+          {
+            recordKey: `GraphqlCalendarOccurrence:${updatedOccurrence.id}`,
+            record: { ...updatedOccurrence, overrideTitle: title },
+          },
+        ],
+      }),
+    } as unknown as CacheHost;
+    return {
+      host,
+      finish: () =>
+        read.resolve({
+          kind: 'range',
+          revision: parseCacheRevision('1'),
+          occurrenceKeys: [`GraphqlCalendarOccurrence:${updatedOccurrence.id}`],
+          gaps: [],
+          freshness: 'fresh',
+          uncertainEventKeys: [],
+          optimistic: false,
+          watermark: null,
+        }),
+    };
+  };
+
+  it.each(['disabled', 'replaced'] as const)(
+    'reads again when its host is %s, and never shows the old host’s late answer',
+    async (mode) => {
+      vi.useFakeTimers();
+      const retired = startingHost('Retired cache data');
+      const fresh = makeHost();
+      const [host, setHost] = createSignal<CacheHost | undefined>(retired.host);
+      cacheHost = host;
+      // Offline as the cache starts: the server read fails, and the viewport
+      // waits for the starting cache's own read.
+      mocks.directPage.mockRejectedValueOnce(new Error('offline'));
+      mocks.directPage.mockResolvedValue(
+        graphqlOccurrencePage([updatedOccurrence])
+      );
+      try {
+        const query = renderHook(() =>
+          useCalendarOccurrencesQuery(() => ({ userId: 'user-1', range }))
+        );
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(mocks.directPage).toHaveBeenCalledOnce();
+        expect(query.isPending).toBe(true);
+
+        setHost(mode === 'disabled' ? undefined : fresh.host);
+        await vi.advanceTimersByTimeAsync(1);
+        if (mode === 'replaced') {
+          expect(fresh.calendarRange).toHaveBeenCalledOnce();
+          fresh.finish();
+          await vi.advanceTimersByTimeAsync(1);
+        }
+        expect(query.data).toEqual(updatedData);
+
+        retired.finish();
+        await vi.advanceTimersByTimeAsync(100);
+        expect(query.data).toEqual(updatedData);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+});

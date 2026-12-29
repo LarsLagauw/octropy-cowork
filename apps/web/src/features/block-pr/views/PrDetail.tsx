@@ -1,0 +1,446 @@
+import { useTouchTopBarsFloat, ViewShell } from '@app/components/view-shell';
+import { ChangesSplit, ChangesToggle } from '@app/features/changes/changes';
+import { useOptionalChanges } from '@app/features/changes/context/changes-controller';
+import { AskCoworkButton } from '@app/features/chat/ChatWithAgentButton';
+import { useGlobalNotificationSource } from '@components/app/GlobalAppState';
+import { HeaderActionButton } from '@components/app/HeaderActionButton';
+import { HeaderActionGroup } from '@components/app/HeaderActionGroup';
+import { SplitHeaderScope } from '@components/app/SplitHeaderScope';
+import { SidePanel } from '@components/app/side-panel';
+import { HeaderIsland } from '@components/app/split-layout/components/HeaderIsland';
+import { SplitFileMenu } from '@components/app/split-layout/components/SplitFileMenu';
+import { SplitHeaderRight } from '@components/app/split-layout/components/SplitHeader';
+import { SplitPanel } from '@components/app/split-panel';
+import {
+  StaticMarkdown,
+  StaticMarkdownContext,
+} from '@core/component/LexicalMarkdown/component/core/StaticMarkdown';
+import { ScrollArea } from '@core/component/ScrollArea';
+import { Permissions } from '@core/component/SharePermissions';
+import { isTouchDevice } from '@core/mobile/isTouchDevice';
+import { fireAndForget } from '@core/util/fireAndForget';
+import { GithubLabelPills } from '@entity/components/GithubLabelPill';
+import { PrAgentSessionsChip } from '@entity/views/PrAgentSessionsChip';
+import IconShared from '@icon/share.svg';
+import ArrowSquareOut from '@icon/system/regular/arrow-square-out.svg';
+import IconLink from '@icon/system/regular/link.svg';
+import { normalizeGithubMarkdown } from '@cowork/lexical-core';
+import { NotificationReadMarker } from '@notifications';
+import type { GithubPullRequestWithDetails } from '@queries/storage/github-pull-requests';
+import { Button, ButtonGroup, CopyButton, cn, Layer } from '@ui';
+import { createMemo, Show, Suspense } from 'solid-js';
+import { confirmMergePullRequest } from '../component/MergePullRequestButton';
+import { PrChangesProvider } from '../component/PrChanges';
+import { PrDetailSkeleton, PrTimelineSkeleton } from '../component/PrSkeletons';
+import { PrSplitHeader } from '../component/PrSplitHeader';
+import {
+  PR_PILL_CLASS,
+  PrStatusChip,
+  PrStatusIcon,
+} from '../component/PrStatus';
+import { PrTimeline } from '../component/PrTimeline';
+import { PullRequestActionsButton } from '../component/PullRequestActionsButton';
+import { PrSidePanelSections } from '../component/sidepanel/PrSidePanelSections';
+import { usePrDetail } from '../data/pr-detail';
+import type { createPrDiscussionSource } from '../data/prDiscussionSource';
+import type {
+  PrForeignEntityData,
+  usePrForeignEntityQuery,
+} from '../data/queries';
+import { usePrShare } from '../hooks/usePrShare';
+import {
+  createPrActions,
+  type PrActions,
+} from '../primitives/create-pr-actions';
+import { usePrFileOperations } from '../primitives/pr-file-operations';
+import { githubAvatarUrl, githubDisplayLogin } from '../util/githubMarkdown';
+import { PR_HOST_MIN_WIDTH } from '../util/pr-layout';
+import type { PrRef } from '../util/prKey';
+import { prDisplayName, prHtmlUrl } from '../util/prKey';
+
+export { usePrDetail } from '../data/pr-detail';
+
+type PrDetailBodyProps = {
+  foreignEntityId: string;
+  data?: PrForeignEntityData;
+  status: ReturnType<typeof usePrForeignEntityQuery>['status'];
+  discussionSource: ReturnType<typeof createPrDiscussionSource>;
+  onRetry: () => void;
+};
+
+export function PrDetailBody(props: PrDetailBodyProps) {
+  const notificationSource = useGlobalNotificationSource();
+  return (
+    <>
+      <NotificationReadMarker
+        notificationSource={notificationSource}
+        entity={{ type: 'foreign_entity', id: props.foreignEntityId }}
+      />
+      <ScrollArea.Root class="h-full w-full flex-1 min-h-0">
+        <ScrollArea.Viewport class="h-full flex-auto">
+          <div>
+            <div class="max-w-3xl mx-auto px-6 pt-12 pb-12 min-w-0 touch:pt-[calc(var(--mobile-content-inset-top,0px)+1.5rem)] touch:pb-[calc(var(--mobile-content-inset-bottom,0px)+3rem)]">
+              <Show
+                when={props.data}
+                fallback={
+                  <Show
+                    when={props.status !== 'error'}
+                    fallback={<PrLoadErrorBanner onRetry={props.onRetry} />}
+                  >
+                    <PrDetailSkeleton />
+                  </Show>
+                }
+              >
+                {(data) => (
+                  <>
+                    <PrTitle
+                      prRef={data().prRef}
+                      pullRequest={data().pullRequest}
+                    />
+                    <div class="spacer h-3" />
+                    <PrMetadata
+                      prRef={data().prRef}
+                      pullRequest={data().pullRequest}
+                    />
+                    <PrDescription pullRequest={data().pullRequest} />
+                    <Suspense fallback={<PrTimelineSkeleton />}>
+                      <PrTimeline
+                        githubItems={data().pullRequest.comments ?? []}
+                        source={props.discussionSource}
+                      />
+                    </Suspense>
+                  </>
+                )}
+              </Show>
+            </div>
+          </div>
+        </ScrollArea.Viewport>
+        <ScrollArea.Scrollbar />
+      </ScrollArea.Root>
+    </>
+  );
+}
+
+/** Native hosts place this content below their header inside `PrChangesProvider`. */
+export function PrDetailContent(props: PrDetailBodyProps) {
+  const barFloats = useTouchTopBarsFloat();
+  return (
+    <div
+      class="relative min-h-0 min-w-0 flex-1"
+      classList={{ 'touch:[--mobile-content-inset-top:0px]': !barFloats() }}
+    >
+      <Suspense
+        fallback={
+          <ScrollArea.Root class="h-full w-full size-full min-h-0">
+            <ScrollArea.Viewport class="h-full flex-auto">
+              <div>
+                <div class="max-w-3xl mx-auto px-6 pt-12 pb-12 min-w-0 touch:pt-[calc(var(--mobile-content-inset-top,0px)+1.5rem)] touch:pb-[calc(var(--mobile-content-inset-bottom,0px)+3rem)]">
+                  <PrDetailSkeleton />
+                </div>
+              </div>
+            </ScrollArea.Viewport>
+            <ScrollArea.Scrollbar />
+          </ScrollArea.Root>
+        }
+      >
+        <SidePanel.Layout headerToggle={false} floating>
+          <PrSidePanelSections
+            enrichment={props.data?.pullRequest}
+            status={props.status}
+          />
+          <div class="flex size-full min-h-0 min-w-0 flex-col overflow-hidden">
+            <PrDetailBody
+              foreignEntityId={props.foreignEntityId}
+              data={props.data}
+              status={props.status}
+              onRetry={props.onRetry}
+              discussionSource={props.discussionSource}
+            />
+          </div>
+        </SidePanel.Layout>
+      </Suspense>
+    </div>
+  );
+}
+
+export function PrDetailActions(props: {
+  detail?: PrForeignEntityData;
+  actions: PrActions;
+}) {
+  const { openShare, copyLink, ShareModal } = usePrShare(
+    () => props.detail?.id ?? '',
+    () => props.detail?.pullRequest.name ?? 'Pull request'
+  );
+
+  return (
+    <ViewShell.TopBarActions class="not-touch:gap-2 touch:max-w-full">
+      <Show when={props.detail}>
+        {(detail) => (
+          <>
+            <HeaderActionGroup label="Actions">
+              <AskCoworkButton
+                grouped
+                entity={{
+                  type: 'pr',
+                  id: detail().id,
+                  url: detail().pullRequest.url ?? prHtmlUrl(detail().prRef),
+                }}
+              />
+            </HeaderActionGroup>
+            <HeaderActionGroup label="Sharing">
+              <HeaderActionButton
+                grouped
+                label="Share"
+                tooltip="Share pull request"
+                icon={
+                  <IconShared class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
+                }
+                onClick={openShare}
+              />
+              <CopyButton
+                as={ButtonGroup.Button}
+                variant="ghost"
+                aria-label="Copy Share Link"
+                tooltip="Copy Share Link"
+                size="icon-sm"
+                onClick={copyLink}
+                icon={<IconLink class="size-3.5" />}
+              />
+            </HeaderActionGroup>
+            <PullRequestActionsButton actions={props.actions} />
+          </>
+        )}
+      </Show>
+      <ChangesToggle />
+      <SidePanel.Toggle />
+      <ShareModal />
+    </ViewShell.TopBarActions>
+  );
+}
+
+export function StandalonePrDetail(props: { foreignEntityId: string }) {
+  const detail = usePrDetail(() => props.foreignEntityId);
+  const actions = createPrActions(
+    detail.data,
+    confirmMergePullRequest,
+    detail.mergeability
+  );
+  const operations = usePrFileOperations(detail.data, actions);
+  const name = () => {
+    const data = detail.data();
+    return (
+      data?.pullRequest.name ??
+      (data ? prDisplayName(data.prRef) : 'Pull request')
+    );
+  };
+  const githubUrl = () => {
+    const data = detail.data();
+    return data ? (data.pullRequest.url ?? prHtmlUrl(data.prRef)) : undefined;
+  };
+  return (
+    <SidePanel.Root floating persistKey={`pr:${props.foreignEntityId}`}>
+      <PrChangesProvider
+        foreignEntityId={props.foreignEntityId}
+        pullRequestUrl={githubUrl()}
+        pullRequestTitle={detail.data()?.pullRequest.name ?? undefined}
+        pullRequestChangeCounts={detail.changeCounts()}
+      >
+        <ChangesSplit hostMinWidth={PR_HOST_MIN_WIDTH}>
+          {/* Touch shows the PR's split header, as a hosted PR does. */}
+          <SplitHeaderScope.Root when={isTouchDevice()}>
+            <div class="flex size-full min-h-0 min-w-0 flex-col overflow-hidden @container">
+              <Show
+                when={isTouchDevice()}
+                fallback={
+                  <ViewShell.TopBar class="touch:flex touch:h-auto touch:min-h-12 touch:pt-[calc(var(--mobile-content-inset-top,var(--safe-top,0px))+0.75rem)]">
+                    <HeaderIsland class="px-1">
+                      <SplitPanel.CloseButton class="hidden shrink-0 touch:flex" />
+                    </HeaderIsland>
+                    <ViewShell.TopBarTitle class="gap-2">
+                      <Show when={detail.data()?.pullRequest.status}>
+                        {(status) => <PrStatusIcon status={status()} />}
+                      </Show>
+                      <span class="min-w-0 truncate text-sm font-semibold">
+                        {name()}
+                      </span>
+                      <div class="shrink-0">
+                        <SplitFileMenu
+                          id={props.foreignEntityId}
+                          itemType="foreign"
+                          name={name()}
+                          entityKind="pr"
+                          permissions={Permissions.CAN_VIEW}
+                          ops={operations()}
+                        />
+                      </div>
+                    </ViewShell.TopBarTitle>
+                    <PrDetailActions detail={detail.data()} actions={actions} />
+                  </ViewShell.TopBar>
+                }
+              >
+                <SplitHeaderScope.TopBar
+                  leading={<SplitPanel.CloseButton class="shrink-0" />}
+                />
+                <Show when={detail.data()}>
+                  {(data) => (
+                    <PrSplitHeader detail={data()} actions={actions} />
+                  )}
+                </Show>
+                <SplitHeaderRight>
+                  <PrDetailActions detail={detail.data()} actions={actions} />
+                </SplitHeaderRight>
+              </Show>
+              <PrDetailContent
+                foreignEntityId={props.foreignEntityId}
+                data={detail.data()}
+                status={detail.query.status}
+                discussionSource={detail.discussionSource}
+                onRetry={() =>
+                  fireAndForget(detail.query.refetch(), 'pr-detail')
+                }
+              />
+            </div>
+          </SplitHeaderScope.Root>
+        </ChangesSplit>
+      </PrChangesProvider>
+    </SidePanel.Root>
+  );
+}
+
+export function PrTitle(props: {
+  prRef: PrRef;
+  pullRequest?: GithubPullRequestWithDetails;
+}) {
+  return (
+    <h1 class="ph-no-capture text-2xl font-semibold">
+      {props.pullRequest?.name ?? prDisplayName(props.prRef)}
+    </h1>
+  );
+}
+
+export function PrMetadata(props: {
+  prRef: PrRef;
+  pullRequest?: GithubPullRequestWithDetails;
+}) {
+  const changes = useOptionalChanges();
+  return (
+    <div class="mb-6 flex flex-row flex-wrap items-center gap-2 text-sm empty:hidden">
+      <Show when={props.pullRequest?.status}>
+        {(status) => <PrStatusChip status={status()} />}
+      </Show>
+      <Show when={props.pullRequest?.authorLogin}>
+        {(authorLogin) => (
+          <Layer depth={2}>
+            <a
+              href={`https://github.com/${githubDisplayLogin(authorLogin())}`}
+              target="_blank"
+              rel="noreferrer"
+              class={cn(PR_PILL_CLASS, 'text-ink-muted hover:bg-hover')}
+            >
+              <img
+                src={githubAvatarUrl(authorLogin())}
+                alt=""
+                class="size-3.5 rounded-full shrink-0"
+                loading="lazy"
+              />
+              <span class="truncate">{githubDisplayLogin(authorLogin())}</span>
+            </a>
+          </Layer>
+        )}
+      </Show>
+      <Layer depth={2}>
+        <a
+          href={props.pullRequest?.url}
+          target="_blank"
+          rel="noreferrer"
+          class={cn(PR_PILL_CLASS, 'text-ink-muted hover:bg-hover')}
+        >
+          {prDisplayName(props.prRef)}
+          <ArrowSquareOut aria-hidden="true" class="size-3.5 shrink-0" />
+        </a>
+      </Layer>
+      <Show
+        when={
+          props.pullRequest?.additions != null ||
+          props.pullRequest?.deletions != null
+        }
+      >
+        <Layer depth={2}>
+          <Show
+            when={changes?.available()}
+            fallback={
+              <span class={PR_PILL_CLASS}>
+                <span class="text-success">
+                  +{props.pullRequest?.additions ?? 0}
+                </span>
+                <span class="text-failure">
+                  −{props.pullRequest?.deletions ?? 0}
+                </span>
+              </span>
+            }
+          >
+            <button
+              type="button"
+              class={PR_PILL_CLASS}
+              aria-label="Open Changes pane"
+              aria-expanded={changes?.layout.changesVisible()}
+              onClick={() => changes?.layout.open()}
+            >
+              <span class="text-success">
+                +{props.pullRequest?.additions ?? 0}
+              </span>
+              <span class="text-failure">
+                −{props.pullRequest?.deletions ?? 0}
+              </span>
+            </button>
+          </Show>
+        </Layer>
+      </Show>
+      <Layer depth={2}>
+        <PrAgentSessionsChip
+          url={props.pullRequest?.url ?? prHtmlUrl(props.prRef)}
+          class="border-edge-muted bg-surface px-2 text-sm font-normal"
+        />
+      </Layer>
+      <GithubLabelPills
+        labels={props.pullRequest?.labels ?? []}
+        class="contents"
+        pillClass="h-auto px-2 py-1 text-sm leading-tight"
+      />
+    </div>
+  );
+}
+
+export function PrDescription(props: {
+  pullRequest?: GithubPullRequestWithDetails;
+}) {
+  const description = createMemo(() => {
+    const raw = props.pullRequest?.description;
+    if (!raw) return null;
+    const cleaned = normalizeGithubMarkdown(raw);
+    return cleaned || null;
+  });
+
+  return (
+    <Show when={description()}>
+      {(markdown) => (
+        <StaticMarkdownContext>
+          <div class="ph-no-capture text-sm wrap-break-word max-w-full overflow-x-auto">
+            <StaticMarkdown markdown={markdown()} target="internal" />
+          </div>
+        </StaticMarkdownContext>
+      )}
+    </Show>
+  );
+}
+
+function PrLoadErrorBanner(props: { onRetry: () => void }) {
+  return (
+    <div class="mt-6 flex flex-col items-start gap-3 rounded-lg border border-edge-muted px-3 py-2 text-xs text-ink-muted">
+      <span>Couldn't load this pull request from cached GitHub data.</span>
+      <Button variant="secondary" size="sm" onClick={props.onRetry}>
+        Retry
+      </Button>
+    </div>
+  );
+}

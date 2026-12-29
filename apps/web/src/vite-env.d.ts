@@ -1,0 +1,40 @@
+interface ImportMetaEnv {
+  readonly __APP_VERSION__: string;
+  /** When this build was made, in ms since the epoch. Unset outside app builds. */
+  readonly __APP_BUILD_TIME__?: number;
+  readonly __LOCAL_JWT__: string;
+  readonly __GIT_BRANCH__: string;
+
+  readonly VITE_SEGMENT_WRITE_KEY: string;
+  readonly VITE_POSTHOG_API_KEY: string;
+
+  /** `true` in bundles `just stack` builds, which count as local (`LOCAL_ONLY`). */
+  readonly VITE_LOCAL_ONLY?: string;
+  /**
+   * `true` when `run_local` / `just stack` serves the app: the backend is a
+   * self-contained local stack whose proxy keeps each instance's cookies apart.
+   * Unset for `run_dev`, whose proxy shares cookies with the dev gateway.
+   */
+  readonly VITE_LOCAL_STACK?: string;
+  readonly VITE_OTEL_EXPORTER_URL?: string;
+  readonly VITE_OTEL_ENV?: string;
+  /**
+   * `true` or `false` forces browser telemetry on or off for this build,
+   * ahead of the `enable-browser-otel` flag: tooling builds (the Android
+   * benchmark) and `just run_local --traces` set it. A build switch, not a flag.
+   */
+  readonly VITE_ENABLE_BROWSER_OTEL?: string;
+  /**
+   * `flagpig` reads feature flags from the local stack's flagPig
+   * (`SERVER_HOSTS.flagpig`); unset reads them from PostHog.
+   */
+  readonly VITE_FEATURE_FLAGS_SOURCE?: 'flagpig';
+  /** `true` logs each `perfMark` as a `[perf]` console line. */
+  readonly VITE_PERF_LOG?: string;
+  readonly VITE_ENABLE_ROUTINE_CODE_STEPS?: string;
+  readonly VITE_ENABLE_ENTITY_PROPERTY_COLUMNS?: string;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}
